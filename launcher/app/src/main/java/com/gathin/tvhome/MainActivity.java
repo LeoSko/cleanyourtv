@@ -43,6 +43,7 @@ import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.TextPaint;
 import android.text.TextUtils;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -76,6 +77,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * tvOS style home: black, a pinned dock row, an app grid, and one glass highlight that springs between tiles.
@@ -88,6 +91,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     /** Tiles per row and dock slots (res/values/config.xml, columns). Set in onCreate. */
     static int COLUMNS = 4;
     private boolean rtlAppGrid;
+    private static final String TAG = "Home";
     private static final long MINUTE_MS = 60_000L;
     private static final long STATS_MS = 10_000L;
     private String liveTvPkg;
@@ -121,6 +125,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     /** Optional time-of-day backdrop (config.xml, sky_intensity); 0 keeps it hidden. */
     private SkyView sky;
     private String vpnApp;
+    private boolean networkName = true;
+    private DailyWallpaper dailyWallpaper;
+    private TextView weather;
+    private String weatherLocation = "";
+    private long weatherFetched;
+    private boolean weatherLoading;
+    private final ExecutorService weatherWorker = Executors.newSingleThreadExecutor();
     private SpringAnimation springX, springY;
     private float glassTargetX, glassTargetY;
     // How far the grid has scrolled the glass. springY works without it, in grid content space, so a
@@ -237,6 +248,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             updateWifiLabel();
             sky.update();
             wallpaperPlayer.update();
+            if (dailyWallpaper != null) dailyWallpaper.update();
+            updateWeather();
             handler.postDelayed(this, MINUTE_MS);
         }
     };
@@ -266,6 +279,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         root = findViewById(R.id.root);
         root.setBackgroundColor(cfg.backgroundColor);
         wallpaperPlayer = new WallpaperPlayer(this, root, cfg);
+        if (cfg.dailyWallpaper) dailyWallpaper = new DailyWallpaper(this, root);
         sky = findViewById(R.id.sky);
         sky.setIntensity(cfg.skyIntensity);
         glass = findViewById(R.id.glass);
@@ -292,6 +306,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             date.setPadding(0, (int) (4 * density), 0, 0);
         }
         vpnApp = cfg.vpnApp;
+        networkName = cfg.networkName;
+        weather = findViewById(R.id.weather);
+        weatherLocation = cfg.weatherLocation;
         moduleCards = cfg.moduleCards;
         hiddenApps = new HashSet<>(cfg.hiddenApps);
 
@@ -550,6 +567,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (showStats) startStats();
         sky.update();
         wallpaperPlayer.start();
+        if (dailyWallpaper != null) dailyWallpaper.update();
+        updateWeather();
         handler.postDelayed(minuteTick, MINUTE_MS);
         if (festive && diya != null) {
             diya.start();
@@ -676,6 +695,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     protected void onDestroy() {
         super.onDestroy();
         wallpaperPlayer.close();
+        if (dailyWallpaper != null) dailyWallpaper.close();
+        weatherWorker.shutdownNow();
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         TvInputManager tim = (TvInputManager) getSystemService(TV_INPUT_SERVICE);
         if (tim != null) tim.unregisterCallback(inputCallback);
@@ -1592,7 +1613,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 flame = info != null ? Math.max(1, Math.min(4, WifiManager.calculateSignalLevel(info.getRssi(), 5))) : 3;
                 if (ssid != null) {
                     ssid = ssid.replace("\"", "").trim();
-                    if (!ssid.isEmpty() && !ssid.contains("unknown") && !ssid.equals("0x")) text = ssid;
+                    if (networkName && !ssid.isEmpty() && !ssid.contains("unknown") && !ssid.equals("0x")) text = ssid;
                 }
             }
         } catch (Exception ignored) {
@@ -1623,6 +1644,32 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         } else {
             btnWifi.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
         }
+    }
+
+    /** Refreshes the weather line every 30 minutes (5 after a failure) while Home is visible. */
+    private void updateWeather() {
+        if (weatherLocation.isEmpty() || weatherLoading) return;
+        long now = System.currentTimeMillis();
+        if (now - weatherFetched < 30 * MINUTE_MS) return;
+        weatherLoading = true;
+        weatherWorker.execute(() -> {
+            String line = null;
+            try {
+                line = Weather.fetch(weatherLocation);
+            } catch (Exception e) {
+                Log.w(TAG, "weather: " + e);
+            }
+            String shown = line;
+            handler.post(() -> {
+                weatherLoading = false;
+                weatherFetched = shown != null ? System.currentTimeMillis()
+                        : System.currentTimeMillis() - 25 * MINUTE_MS;
+                if (shown != null) {
+                    weather.setText(shown);
+                    weather.setVisibility(View.VISIBLE);
+                }
+            });
+        });
     }
 
     // ---- festive skin ------------------------------------------------------------------------------

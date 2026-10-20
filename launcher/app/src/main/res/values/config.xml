@@ -137,4 +137,19 @@
          sets its opacity. Around 60 reads clearly without hiding a wallpaper. Can also be set with
          "sky_intensity": 60 in a theme's config.json. -->
     <integer name="sky_intensity">0</integer>
+
+    <!-- The network pill shows the Wi-Fi network name. false shows only "Wi-Fi"; "network_name" in a theme. -->
+    <bool name="network_name">false</bool>
+
+    <!-- "latitude,longitude" for the current weather in the top bar, from Open-Meteo every 30 minutes.
+         Empty hides it; "weather_location" in a theme. -->
+    <string name="weather_location" translatable="false">34.7030,33.0502</string>
+
+    <!-- Bing's picture of the day (UHD source, decoded at screen size) behind Home, checked hourly.
+         Overrides theme wallpapers; "daily_wallpaper" in a theme. -->
+    <bool name="daily_wallpaper">true</bool>
+
+    <!-- Continue watching row from the YouTube account history; a tile opens the video in SmartTube.
+         The first start shows a google.com/device sign-in code in the row; "youtube_history" in a theme. -->
+    <bool name="youtube_history">true</bool>
 </resources>

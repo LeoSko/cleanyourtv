@@ -90,6 +90,14 @@ final class Config {
     final boolean overlayApplied;
     /** Festive skin from a theme (festival, festival_until, greeting, accent_color); {@link Festival#NONE} if none. */
     final Festival festival;
+    /** The network pill shows the Wi-Fi network name (config.xml network_name); false shows only "Wi-Fi". */
+    final boolean networkName;
+    /** "latitude,longitude" for the weather line in the top bar (config.xml weather_location); empty hides it. */
+    final String weatherLocation;
+    /** Bing's picture of the day behind Home, new each day (config.xml daily_wallpaper). */
+    final boolean dailyWallpaper;
+    /** Continue watching row from the YouTube account history, opened in SmartTube (config.xml youtube_history). */
+    final boolean youtubeHistory;
 
     private Config(List<String> dockApps, boolean fillDock, List<String> hiddenApps, String liveTvPackage,
                    String liveTvAction, String sourcePanelService, String sourcePanelAction, String inputAction,
@@ -98,7 +106,12 @@ final class Config {
                    boolean showHomeSettingsShortcut, boolean showStats, boolean appLibrary, int backgroundColor, int skyIntensity,
                    int[] settingsKeycodes, boolean settingsKeyPanel, boolean wallpaperEnabled, File wallpaper, List<File> wallpapers,
                    int wallpaperRotationMinutes, int wallpaperDim, boolean overlayApplied,
-                   Festival festival, int[] inputKeycodes, List<String> appKeys) {
+                   Festival festival, int[] inputKeycodes, List<String> appKeys,
+                   boolean networkName, String weatherLocation, boolean dailyWallpaper, boolean youtubeHistory) {
+        this.networkName = networkName;
+        this.weatherLocation = weatherLocation;
+        this.dailyWallpaper = dailyWallpaper;
+        this.youtubeHistory = youtubeHistory;
         this.inputKeycodes = inputKeycodes;
         this.appKeys = Collections.unmodifiableList(appKeys);
         this.dockApps = Collections.unmodifiableList(dockApps);
@@ -173,6 +186,10 @@ final class Config {
         boolean settingsKeyPanel = res.getBoolean(R.bool.settings_key_panel);
         int[] inputKeycodes = res.getIntArray(R.array.input_key_keycodes);
         List<String> appKeys = new ArrayList<>(Arrays.asList(res.getStringArray(R.array.app_keys)));
+        boolean networkName = res.getBoolean(R.bool.network_name);
+        String weatherLocation = res.getString(R.string.weather_location).trim();
+        boolean dailyWallpaper = res.getBoolean(R.bool.daily_wallpaper);
+        boolean youtubeHistory = res.getBoolean(R.bool.youtube_history);
         boolean applied = false;
 
         File dir = dir(ctx);
@@ -209,6 +226,10 @@ final class Config {
             settingsKeyPanel = bool(json, "settings_key_panel", settingsKeyPanel);
             inputKeycodes = intArray(json, "input_key_keycodes", inputKeycodes);
             appKeys = stringList(json, "app_keys", appKeys);
+            networkName = bool(json, "network_name", networkName);
+            weatherLocation = string(json, "weather_location", weatherLocation).trim();
+            dailyWallpaper = bool(json, "daily_wallpaper", dailyWallpaper);
+            youtubeHistory = bool(json, "youtube_history", youtubeHistory);
         }
         // A theme push or reset invalidates choices made on the TV. On first use, remember the
         // current theme without clearing choices from an older launcher version.
@@ -239,7 +260,7 @@ final class Config {
                 shamsi, greetingName, moduleCards, reducedMotion, dockTitle, dockRow, reorderButton, vpn, homeSettings, showStats, library, background,
                 Math.max(0, Math.min(100, skyIntensity)), settingsKeycodes, settingsKeyPanel, wallpaperEnabled, wallpaper,
                 wallpapers, rotationMinutes, wallpaperDim, applied,
-                festival, inputKeycodes, appKeys);
+                festival, inputKeycodes, appKeys, networkName, weatherLocation, dailyWallpaper, youtubeHistory);
     }
 
     private static void syncThemeChoices(SharedPreferences choices, File dir, File config) {
