@@ -114,6 +114,19 @@
             </intent-filter>
         </service>
 
+        <!-- Photo screensaver: the picture of the day with clock, date and weather. `settings put secure
+             screensaver_components com.gathin.tvhome/.PhotoDream` over adb. -->
+        <service
+            android:name=".PhotoDream"
+            android:label="@string/photo_dream_name"
+            android:exported="true"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
+
         <!-- The remote's Input button (KEYCODE_TV or KEYCODE_TV_INPUT) opens the input switcher, and input_key_keycodes and
          app_keys (config.xml or a theme) bring back other remote buttons; see InputKeyService. -->
         <service

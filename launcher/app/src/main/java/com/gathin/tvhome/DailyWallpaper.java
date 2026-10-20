@@ -43,7 +43,7 @@ final class DailyWallpaper {
     private boolean checking;
 
     DailyWallpaper(Context context, FrameLayout root) {
-        file = new File(context.getFilesDir(), "daily_wallpaper.jpg");
+        file = file(context);
         preferences = context.getSharedPreferences("daily_wallpaper", Context.MODE_PRIVATE);
         DisplayMetrics metrics = context.getResources().getDisplayMetrics();
         width = metrics.widthPixels;
@@ -63,6 +63,11 @@ final class DailyWallpaper {
         // On the main thread, like WallpaperPlayer's first picture: Home's first frame already has it.
         Bitmap cached = decode(file);
         if (cached != null) image.setImageBitmap(cached);
+    }
+
+    /** The current picture; PhotoDream shows it too. */
+    static File file(Context context) {
+        return new File(context.getFilesDir(), "daily_wallpaper.jpg");
     }
 
     /** Called on resume and every minute; looks for a new picture at most once an hour. */
@@ -150,8 +155,12 @@ final class DailyWallpaper {
         return cut >= 0 ? name.substring(0, cut) : name;
     }
 
-    /** Decodes at the largest power-of-two step that still covers the screen: UHD becomes 1920x1080. */
     private Bitmap decode(File source) {
+        return decode(source, width, height);
+    }
+
+    /** Decodes at the largest power-of-two step that still covers width x height: UHD becomes 1920x1080. */
+    static Bitmap decode(File source, int width, int height) {
         if (!source.isFile()) return null;
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
