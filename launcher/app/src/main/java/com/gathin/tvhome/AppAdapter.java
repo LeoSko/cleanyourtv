@@ -56,6 +56,9 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         /** Called for a D-pad direction key on a tile. Return true when handled (focus stays put). */
         boolean onTileVerticalKey(int position, int keyCode);
 
+        /** Long press OK on a tile. Return true when handled; false opens the app's info screen. */
+        boolean onTileLongPressed(int position);
+
         void onLibraryRequested();
         void onLibraryFocused();
         void onLibraryUp();
@@ -421,14 +424,25 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         }
         h.card.setOnClickListener(v -> launch(e));
         h.card.setOnLongClickListener(v -> {
-            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + e.pkg));
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            try {
-                ctx.startActivity(i);
-            } catch (ActivityNotFoundException ignored) {
-            }
+            if (!listener.onTileLongPressed(h.getBindingAdapterPosition())) openAppInfo(e.pkg);
             return true;
         });
+    }
+
+    /** The system App info screen of the app at position; nothing for a tile without a package. */
+    void openAppInfo(int position) {
+        if (position >= 0 && position < items.size() && items.get(position).kind != Entry.EMPTY) {
+            openAppInfo(items.get(position).pkg);
+        }
+    }
+
+    private void openAppInfo(String pkg) {
+        Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg));
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            ctx.startActivity(i);
+        } catch (ActivityNotFoundException ignored) {
+        }
     }
 
     /** Opens the tile's activity by explicit component, with no extras: a card can name nothing else. */

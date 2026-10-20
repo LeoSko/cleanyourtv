@@ -129,6 +129,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private int dockOpacity = 100;
     private boolean inputsButton = true;
     private ContinueRow continueRow;
+    /** Reorder started by a long press: OK drops the tile and ends the mode at once. */
+    private boolean quickMove;
+    /** The OK release that ends a long press must not drop the tile it just picked up. */
+    private boolean swallowOkUp;
     private boolean resumed;
     private DailyWallpaper dailyWallpaper;
     private TextView weather;
@@ -797,6 +801,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         boolean ok = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
                 || code == KeyEvent.KEYCODE_NUMPAD_ENTER;
         boolean back = code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE;
+        if (ok && swallowOkUp) {
+            if (!down) swallowOkUp = false;
+            return true;
+        }
         if (movingKey != null) {
             switch (code) {
                 case KeyEvent.KEYCODE_DPAD_LEFT:
@@ -807,7 +815,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     return true;
                 default:
                     if (ok || back) {
-                        if (!down) drop();
+                        if (!down) {
+                            drop();
+                            if (quickMove) endReorder();
+                        }
                         return true;
                     }
                     return super.dispatchKeyEvent(event);
@@ -954,6 +965,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     /** Ends the mode and saves the order if it changed since the mode started. */
     private void endReorder() {
         if (!reordering) return;
+        quickMove = false;
+        swallowOkUp = false;
         dockEditing = false;
         dockEditSlot = -1;
         drop();
@@ -994,6 +1007,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         else if (from + COLUMNS < n) to = from + COLUMNS;
         else to = from / COLUMNS < (n - 1) / COLUMNS ? n - 1 : from;
         if (to < 0 || to >= n || to == from) return;
+        grid.playSoundEffect(SoundEffectConstants.getContantForFocusDirection(
+                keyCode == KeyEvent.KEYCODE_DPAD_LEFT ? View.FOCUS_LEFT : keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                        ? View.FOCUS_RIGHT : keyCode == KeyEvent.KEYCODE_DPAD_UP ? View.FOCUS_UP : View.FOCUS_DOWN));
         keepScroll(() -> adapter.move(from, to));
         refocusAfterLayout(to);
     }
@@ -1534,6 +1550,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // The default focus search clicks for Left/Right; Up/Down are handled here, so click for them too.
         grid.playSoundEffect(keyCode == KeyEvent.KEYCODE_DPAD_UP
                 ? SoundEffectConstants.NAVIGATION_UP : SoundEffectConstants.NAVIGATION_DOWN);
+        return true;
+    }
+
+    /** Long press on a tile picks it up: arrows carry it, also into or out of the dock, and OK puts it down. */
+    @Override public boolean onTileLongPressed(int position) {
+        if (reordering || position < 0 || position >= adapter.movableCount()) return reordering;
+        if (!beginReorder()) return false;
+        quickMove = true;
+        swallowOkUp = true;
+        pickUp(position);
+        Toast.makeText(this, R.string.move_hint, Toast.LENGTH_SHORT).show();
         return true;
     }
 
@@ -2083,6 +2110,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (moduleCards) addSettingsMenuRow(rows, popup, R.string.module_cards, this::showModuleCards);
         if (dockRow) addSettingsMenuRow(rows, popup, R.string.dock_edit, this::startDockEdit);
         addSettingsMenuRow(rows, popup, R.string.reorder, this::toggleReorder);
+        // Long press on a tile now moves it; the App info it used to open is here, for the last focused tile.
+        int infoPos = lastFocused;
+        addSettingsMenuRow(rows, popup, R.string.library_app_info, () -> adapter.openAppInfo(infoPos));
         panel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
         popup.setWidth(Math.max((int) (200 * density), panel.getMeasuredWidth()));
         // Hebrew puts Settings at the left of the header: grow the menu inward from it.
