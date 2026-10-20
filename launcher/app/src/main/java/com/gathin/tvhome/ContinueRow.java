@@ -41,6 +41,7 @@ final class ContinueRow {
     private static final String SMARTTUBE = "org.smarttube.beta";
     private static final int MAX_VIDEOS = 10;
     private static final long REFRESH_MS = 60_000L;
+    private static final int EDGE_DP = 14;
 
     /** Where focus goes when it leaves the row. */
     interface Exits {
@@ -86,15 +87,15 @@ final class ContinueRow {
         label.setTextSize(12f);
         label.setTextColor(0xB3FFFFFF);
         label.setTypeface(ResourcesCompat.getFont(context, R.font.outfit_medium));
-        label.setPadding(dp(4), 0, 0, dp(8));
+        label.setPadding(dp(4 + EDGE_DP), 0, 0, dp(8));
         block.addView(label);
         scroller = new HorizontalScrollView(context);
         scroller.setHorizontalScrollBarEnabled(false);
-        scroller.setClipChildren(false);
         scroller.setClipToPadding(false);
         scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        // Room for a focused card to grow without being cut by the scroller.
-        scroller.setPadding(dp(4), dp(6), dp(24), dp(6));
+        // A focused card grows 8% (about 7dp a side): the padding gives the end cards room for it and
+        // their outline, and the block is shifted out by the same amount so the first card stays in line.
+        scroller.setPadding(dp(4 + EDGE_DP), dp(8), dp(EDGE_DP), dp(8));
         cards = new LinearLayout(context);
         cards.setOrientation(LinearLayout.HORIZONTAL);
         cards.setClipChildren(false);
@@ -103,8 +104,8 @@ final class ContinueRow {
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(topDp);
-        lp.leftMargin = dp(startDp);
-        lp.rightMargin = dp(startDp);
+        lp.leftMargin = dp(startDp - EDGE_DP);
+        lp.rightMargin = dp(startDp - EDGE_DP);
         // Above the main layout, below the glass highlight (the last child).
         root.addView(block, root.getChildCount() - 1, lp);
     }

@@ -12,16 +12,23 @@ import androidx.recyclerview.widget.RecyclerView;
 /** Draws the tvOS style lighter band behind the first (dock) row and adds a gap below it. */
 public class DockDecoration extends RecyclerView.ItemDecoration {
 
+    /** tile_bg's corner radius, dp. */
+    private static final float TILE_RADIUS_DP = 16f;
+    /** Gap between the band and a focused (scaled) tile, the same on every side. */
+    private static final float GAP_DP = 9f;
+
     private final int dockSize;
     private final float density;
+    private final float focusScale;
     private final Paint band = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
 
     /** opacity: the band's, 0 to 100 (config.xml / theme dock_opacity); below 100 the wallpaper shows through. */
-    DockDecoration(int dockSize, float density, int opacity) {
+    DockDecoration(int dockSize, float density, int opacity, float focusScale) {
         this.dockSize = dockSize;
         this.density = density;
+        this.focusScale = focusScale;
         band.setColor((Math.round(opacity * 2.55f) << 24) | 0x141416);
         edge.setStyle(Paint.Style.STROKE);
         edge.setStrokeWidth(density);
@@ -41,6 +48,7 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
     @Override
     public void onDraw(@NonNull Canvas c, @NonNull RecyclerView parent, @NonNull RecyclerView.State state) {
         boolean any = false;
+        float tileW = 0, tileH = 0;
         for (int i = 0; i < parent.getChildCount(); i++) {
             View child = parent.getChildAt(i);
             int pos = parent.getChildAdapterPosition(child);
@@ -52,6 +60,8 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
             float t = child.getTop() + card.getTop() + child.getTranslationY();
             float r = l + card.getWidth();
             float b = t + card.getHeight();
+            tileW = card.getWidth();
+            tileH = card.getHeight();
             if (!any) {
                 rect.set(l, t, r, b);
                 any = true;
@@ -60,9 +70,11 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
             }
         }
         if (!any) return;
-        float pad = 14 * density;
-        rect.inset(-pad, -pad);
-        float radius = 26 * density;
+        // A focused tile grows by (scale - 1) / 2 of its size on each side: more across than up and down, so
+        // the band pads each axis by that growth plus one gap, and its corner stays concentric with the tile's.
+        float gap = GAP_DP * density;
+        rect.inset(-(gap + (focusScale - 1) * tileW / 2), -(gap + (focusScale - 1) * tileH / 2));
+        float radius = TILE_RADIUS_DP * density * focusScale + gap;
         c.drawRoundRect(rect, radius, radius, band);
         c.drawRoundRect(rect, radius, radius, edge);
     }
