@@ -26,7 +26,10 @@ import java.util.concurrent.Executors;
  */
 final class DailyWallpaper {
     private static final String TAG = "DailyWallpaper";
-    private static final String ARCHIVE = "https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=en-US";
+    private static final String ARCHIVE = "https://www.bing.com/HPImageArchive.aspx?format=js&n=1";
+    /** Bing keeps 8 days per market; Next walks them, then the next market, for a few dozen different pictures. */
+    private static final String[] MARKETS = {"en-US", "en-GB", "de-DE", "fr-FR", "ja-JP", "en-AU", "it-IT", "es-ES"};
+    private static final int DAYS = 8;
     private static final long CHECK_MS = 60 * 60_000L;
 
     private final ImageView image;
@@ -72,11 +75,12 @@ final class DailyWallpaper {
             Bitmap fresh = null;
             boolean failed = false;
             try {
-                JSONObject picture = new JSONObject(Net.get(ARCHIVE)).getJSONArray("images").getJSONObject(0);
-                String day = picture.getString("startdate");
+                JSONObject today = picture(0);
+                String day = today.getString("startdate");
+                // A new day brings the new picture, also after Next: the owner's pick lasts until then.
                 if (!day.equals(preferences.getString("day", "")) || !file.isFile()) {
-                    Net.download("https://www.bing.com" + picture.getString("urlbase") + "_UHD.jpg", file);
-                    preferences.edit().putString("day", day).apply();
+                    show(today);
+                    preferences.edit().putString("day", day).putInt("pick", 0).apply();
                     fresh = decode(file);
                 }
             } catch (Exception e) {
@@ -93,8 +97,57 @@ final class DailyWallpaper {
         });
     }
 
+    /** The launcher menu's Next wallpaper: the next archive picture that differs from the one on screen. */
+    void next() {
+        if (checking) return;
+        checking = true;
+        worker.execute(() -> {
+            Bitmap fresh = null;
+            try {
+                int pick = preferences.getInt("pick", 0);
+                String current = preferences.getString("urlbase", "");
+                for (int tries = 0; tries < MARKETS.length * DAYS && fresh == null; tries++) {
+                    pick = (pick + 1) % (MARKETS.length * DAYS);
+                    JSONObject picture = picture(pick);
+                    // Markets share most pictures under different names; compare the picture id, not the URL.
+                    if (id(picture.getString("urlbase")).equals(id(current))) continue;
+                    show(picture);
+                    preferences.edit().putInt("pick", pick).apply();
+                    fresh = decode(file);
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "next picture: " + e);
+            }
+            Bitmap shown = fresh;
+            main.post(() -> {
+                checking = false;
+                if (shown != null) image.setImageBitmap(shown);
+            });
+        });
+    }
+
     void close() {
         worker.shutdownNow();
+    }
+
+    /** Archive entry number pick: day pick % 8 of market pick / 8. */
+    private static JSONObject picture(int pick) throws java.io.IOException, org.json.JSONException {
+        String url = ARCHIVE + "&idx=" + (pick % DAYS) + "&mkt=" + MARKETS[pick / DAYS % MARKETS.length];
+        return new JSONObject(Net.get(url)).getJSONArray("images").getJSONObject(0);
+    }
+
+    private void show(JSONObject picture) throws java.io.IOException, org.json.JSONException {
+        String urlbase = picture.getString("urlbase");
+        Net.download("https://www.bing.com" + urlbase + "_UHD.jpg", file);
+        preferences.edit().putString("urlbase", urlbase).apply();
+    }
+
+    /** "/th?id=OHR.BrownSloth_EN-US6816754257" to "BrownSloth". */
+    static String id(String urlbase) {
+        int dot = urlbase.indexOf("OHR.");
+        String name = dot >= 0 ? urlbase.substring(dot + 4) : urlbase;
+        int cut = name.indexOf('_');
+        return cut >= 0 ? name.substring(0, cut) : name;
     }
 
     /** Decodes at the largest power-of-two step that still covers the screen: UHD becomes 1920x1080. */

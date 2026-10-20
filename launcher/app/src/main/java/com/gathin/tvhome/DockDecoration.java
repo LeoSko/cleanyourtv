@@ -14,8 +14,12 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
 
     /** tile_bg's corner radius, dp. */
     private static final float TILE_RADIUS_DP = 16f;
-    /** Gap between the band and a focused (scaled) tile, the same on every side. */
-    private static final float GAP_DP = 9f;
+    /**
+     * Gap between the band and a focused (scaled) tile, the same on every side. The grid clips at its edge and
+     * insets the end tiles 16dp, so gap plus a tile's 9dp side growth must stay inside that (7dp left the corner
+     * half a pixel over the clip).
+     */
+    private static final float GAP_DP = 6f;
 
     private final int dockSize;
     private final float density;

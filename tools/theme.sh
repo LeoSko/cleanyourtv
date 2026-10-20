@@ -46,18 +46,20 @@ if [ -f "$THEME/wallpaper.jpg" ]; then
 else
   tv "rm -f $DIR/wallpaper.jpg" >/dev/null
 fi
-tv "mkdir -p $DIR/wallpapers; rm -f $DIR/wallpapers/*.jpg $DIR/wallpapers/*.jpeg $DIR/wallpapers/*.png $DIR/wallpapers/*.webp $DIR/wallpapers/*.JPG $DIR/wallpapers/*.JPEG $DIR/wallpapers/*.PNG $DIR/wallpapers/*.WEBP" >/dev/null
-if [ -d "$THEME/wallpapers" ]; then
-  for IMAGE in "$THEME"/wallpapers/*; do
+# Image folders: wallpapers/ (rotation) and banners/ (<package>.png replaces that app's tile banner).
+for SUB in wallpapers banners; do
+  tv "mkdir -p $DIR/$SUB; rm -f $DIR/$SUB/*.jpg $DIR/$SUB/*.jpeg $DIR/$SUB/*.png $DIR/$SUB/*.webp $DIR/$SUB/*.JPG $DIR/$SUB/*.JPEG $DIR/$SUB/*.PNG $DIR/$SUB/*.WEBP" >/dev/null
+  [ -d "$THEME/$SUB" ] || continue
+  for IMAGE in "$THEME/$SUB"/*; do
     [ -f "$IMAGE" ] || continue
     case "$IMAGE" in
       *.jpg|*.jpeg|*.png|*.webp|*.JPG|*.JPEG|*.PNG|*.WEBP)
         NAME=$(basename "$IMAGE")
-        [[ "$NAME" =~ ^[A-Za-z0-9_.-]+$ ]] || { echo "unsupported wallpaper filename: $NAME" >&2; exit 1; }
-        "$PY" -I b64push.py "$IMAGE" "$DIR/wallpapers/$NAME" ;;
+        [[ "$NAME" =~ ^[A-Za-z0-9_.-]+$ ]] || { echo "unsupported image filename: $NAME" >&2; exit 1; }
+        "$PY" -I b64push.py "$IMAGE" "$DIR/$SUB/$NAME" ;;
     esac
   done
-fi
+done
 tv "printf '%s' '$REVISION' > $DIR/theme_revision" >/dev/null
 tv "$RESTART; echo applied" | tail -n 1
 echo "Theme $(basename "$THEME") is on the TV. Undo with: tools/theme.sh --reset"

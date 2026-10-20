@@ -136,13 +136,11 @@
                             android:layout_marginBottom="6dp"
                             android:singleLine="true"
                             android:ellipsize="end"
-                            android:textColor="#E6FFFFFF"
-                            android:textSize="17sp"
+                            android:textColor="#A6FFFFFF"
+                            android:textSize="14sp"
                             android:fontFamily="@font/outfit_regular"
-                            android:letterSpacing="0.02"
-                            android:includeFontPadding="false"
-                            android:shadowColor="#99000000"
-                            android:shadowRadius="6"
+                            android:letterSpacing="0.14"
+                            android:textAllCaps="true"
                             android:visibility="gone" />
 
                         <!-- Shamsi date ("27 Mehr 1405"), shown when shamsi_date is on. -->

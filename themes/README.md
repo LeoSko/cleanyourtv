@@ -59,6 +59,7 @@ is ignored, and a file that doesn't parse is ignored as a whole, so a theme can 
 | `youtube_history` | bool | Continue watching row from the YouTube account history; a tile opens the video in SmartTube at its resume point |
 | `inputs_button`, `network_button` | bool | Show the Inputs and network pills (`true`); both screens stay reachable from Settings |
 | `settings_label` | bool | The word next to the Settings cog (`true`); `false` leaves the cog alone |
+| `app_labels` | list of strings | Tile names in place of the apps' own, as `"org.smarttube.beta:YouTube"`; a `banners/<package>.png` in the theme folder replaces that app's banner |
 | `festival` | string | Turns on a festive skin: the network pill becomes a diya whose flame follows the connection, Inputs a temple bell, Settings a marigold, and the first Home of the day gets a petal shower. `dussehra` and `diwali` have built-in greetings |
 | `festival_until` | `YYYY-MM-DD` | Last day the festive skin shows; it switches itself off after that. A malformed date turns it off |
 | `greeting` | string | Replaces the time-of-day greeting while the festive skin is on |

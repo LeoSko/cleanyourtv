@@ -16,7 +16,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The launcher's settings: the values in res/values/config.xml, with an optional overlay read from
@@ -104,6 +106,8 @@ final class Config {
     final boolean inputsButton;
     final boolean networkButton;
     final boolean settingsLabel;
+    /** Tile names to show instead of an app's own, package to label (theme app_labels, "package:Label"). */
+    final Map<String, String> appLabels;
 
     private Config(List<String> dockApps, boolean fillDock, List<String> hiddenApps, String liveTvPackage,
                    String liveTvAction, String sourcePanelService, String sourcePanelAction, String inputAction,
@@ -114,7 +118,9 @@ final class Config {
                    int wallpaperRotationMinutes, int wallpaperDim, boolean overlayApplied,
                    Festival festival, int[] inputKeycodes, List<String> appKeys,
                    boolean networkName, String weatherLocation, boolean dailyWallpaper, boolean youtubeHistory,
-                   int dockOpacity, boolean inputsButton, boolean networkButton, boolean settingsLabel) {
+                   int dockOpacity, boolean inputsButton, boolean networkButton, boolean settingsLabel,
+                   Map<String, String> appLabels) {
+        this.appLabels = Collections.unmodifiableMap(appLabels);
         this.dockOpacity = dockOpacity;
         this.inputsButton = inputsButton;
         this.networkButton = networkButton;
@@ -205,6 +211,7 @@ final class Config {
         boolean inputsButton = res.getBoolean(R.bool.inputs_button);
         boolean networkButton = res.getBoolean(R.bool.network_button);
         boolean settingsLabel = res.getBoolean(R.bool.settings_label);
+        List<String> appLabels = new ArrayList<>();
         boolean applied = false;
 
         File dir = dir(ctx);
@@ -249,6 +256,7 @@ final class Config {
             inputsButton = bool(json, "inputs_button", inputsButton);
             networkButton = bool(json, "network_button", networkButton);
             settingsLabel = bool(json, "settings_label", settingsLabel);
+            appLabels = stringList(json, "app_labels", appLabels);
         }
         // A theme push or reset invalidates choices made on the TV. On first use, remember the
         // current theme without clearing choices from an older launcher version.
@@ -280,7 +288,8 @@ final class Config {
                 Math.max(0, Math.min(100, skyIntensity)), settingsKeycodes, settingsKeyPanel, wallpaperEnabled, wallpaper,
                 wallpapers, rotationMinutes, wallpaperDim, applied,
                 festival, inputKeycodes, appKeys, networkName, weatherLocation, dailyWallpaper, youtubeHistory,
-                Math.max(0, Math.min(100, dockOpacity)), inputsButton, networkButton, settingsLabel);
+                Math.max(0, Math.min(100, dockOpacity)), inputsButton, networkButton, settingsLabel,
+                labelMap(appLabels));
     }
 
     private static void syncThemeChoices(SharedPreferences choices, File dir, File config) {
@@ -375,6 +384,17 @@ final class Config {
             if (!(item instanceof Number)) return fallback;
             out[i] = ((Number) item).intValue();
             if (out[i] < 1) return fallback;
+        }
+        return out;
+    }
+
+    /** "package:Label" entries to a map; an entry without a colon or with an empty side is skipped. */
+    static Map<String, String> labelMap(List<String> entries) {
+        Map<String, String> out = new HashMap<>();
+        for (String e : entries) {
+            int colon = e.indexOf(':');
+            if (colon <= 0 || colon == e.length() - 1) continue;
+            out.put(e.substring(0, colon).trim(), e.substring(colon + 1).trim());
         }
         return out;
     }

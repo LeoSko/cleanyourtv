@@ -428,6 +428,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
         });
 
+        grid.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> grid.post(this::resnapGlass));
         // Liquid feel: soft springs on the highlight's position.
         springX = new SpringAnimation(glass, DynamicAnimation.TRANSLATION_X);
         springY = new SpringAnimation(glass, new FloatPropertyCompat<View>("glassContentY") {
@@ -1060,15 +1061,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     public void onTileFocused(int position, View card) {
         lastFocused = position;
         lastFocusedKey = adapter.keyAt(position);
-        // Tile rect in root coordinates, using layout positions (ignores the scale animation).
-        Rect r = new Rect(0, 0, card.getWidth(), card.getHeight());
-        root.offsetDescendantRectToMyCoords(card, r);
+        Rect r = tileRect(card);
         float pad = 6f * density;        // matches GlassView's glow inset
         float scale = adapter.focusScale();
         float w = card.getWidth() * scale + 2 * pad;
         float h = card.getHeight() * scale + 2 * pad;
         float x = r.exactCenterX() - w / 2f;
-        float y = r.exactCenterY() - h / 2f - (advancedEffects ? 4f * density : 0f);
+        float y = glassY(r, h);
 
         ViewGroup.LayoutParams lp = glass.getLayoutParams();
         if (lp.width != (int) w || lp.height != (int) h) {
@@ -1118,6 +1117,36 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             Rect want = new Rect(0, -(int) pad * 2, item.getWidth(), item.getHeight() + (int) pad);
             grid.requestChildRectangleOnScreen(item, want, reducedMotion);
         }
+    }
+
+    /** Tile rect in root coordinates, using layout positions (ignores the scale animation). */
+    private Rect tileRect(View card) {
+        Rect r = new Rect(0, 0, card.getWidth(), card.getHeight());
+        root.offsetDescendantRectToMyCoords(card, r);
+        return r;
+    }
+
+    private float glassY(Rect tile, float glassHeight) {
+        return tile.exactCenterY() - glassHeight / 2f - (advancedEffects ? 4f * density : 0f);
+    }
+
+    /**
+     * Puts a resting highlight back over its tile after the grid moved without a scroll event: at boot the
+     * display mode and the banners settle after the first focus, and the dock lands lower than it was.
+     */
+    private void resnapGlass() {
+        if (!glassShown || springX.isRunning() || springY.isRunning()) return;
+        View focused = grid.getFocusedChild();
+        View card = focused != null ? focused.findViewById(R.id.card) : null;
+        if (card == null || !card.hasFocus() && !card.isFocused()) return;
+        Rect r = tileRect(card);
+        float x = r.exactCenterX() - glass.getWidth() / 2f;
+        float y = glassY(r, glass.getHeight());
+        if (Math.abs(x - glass.getTranslationX()) < 1 && Math.abs(y - glass.getTranslationY()) < 1) return;
+        glassTargetX = x;
+        glassTargetY = y;
+        glass.setTranslationX(x);
+        glass.setTranslationY(y);
     }
 
     // ---- top shelf -------------------------------------------------------------------------------
@@ -2044,6 +2073,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         View panel = getLayoutInflater().inflate(R.layout.popup_inputs, root, false);
         LinearLayout rows = panel.findViewById(R.id.rows);
         PopupWindow popup = glassPopup(panel, (int) (200 * density));
+        if (dailyWallpaper != null) addSettingsMenuRow(rows, popup, R.string.next_wallpaper, dailyWallpaper::next);
         addSettingsMenuRow(rows, popup, R.string.launcher_settings, () -> startActivityForResult(
                 new Intent(this, LauncherSettingsActivity.class), LAUNCHER_SETTINGS_REQUEST));
         if (moduleCards) addSettingsMenuRow(rows, popup, R.string.module_cards, this::showModuleCards);

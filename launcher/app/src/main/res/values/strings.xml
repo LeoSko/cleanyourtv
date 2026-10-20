@@ -90,6 +90,7 @@
     </plurals>
     <!-- The greeting, then greeting_name: "Good morning, Mr. Trịnh". -->
     <string name="greeting_with_name">%1$s, %2$s</string>
+    <string name="next_wallpaper">Next wallpaper</string>
     <string name="continue_watching">Continue watching</string>
     <string name="youtube_sign_in">Sign in to YouTube for Continue watching\n%1$s   ·   code  %2$s</string>
     <string name="minutes_left">%d min left</string>

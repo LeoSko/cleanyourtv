@@ -13,5 +13,8 @@
   "inputs_button": false,
   "network_button": false,
   "settings_label": false,
-  "dock_title": false
+  "dock_title": false,
+  "app_labels": [
+    "org.smarttube.beta:YouTube"
+  ]
 }
