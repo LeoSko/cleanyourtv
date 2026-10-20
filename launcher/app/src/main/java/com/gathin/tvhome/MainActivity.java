@@ -1690,7 +1690,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
     }
 
-    /** Refreshes the weather line every 30 minutes (5 after a failure) while Home is visible. */
+    /** Refreshes the weather line every 30 minutes (1 after a failure, e.g. no network yet at boot) while Home is visible. */
     private void updateWeather() {
         if (weatherLocation.isEmpty() || weatherLoading) return;
         long now = System.currentTimeMillis();
@@ -1707,7 +1707,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             handler.post(() -> {
                 weatherLoading = false;
                 weatherFetched = shown != null ? System.currentTimeMillis()
-                        : System.currentTimeMillis() - 25 * MINUTE_MS;
+                        : System.currentTimeMillis() - 29 * MINUTE_MS;
                 if (shown != null) {
                     weather.setText(shown);
                     weather.setVisibility(View.VISIBLE);
