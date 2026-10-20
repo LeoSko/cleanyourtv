@@ -52,6 +52,13 @@ is ignored, and a file that doesn't parse is ignored as a whole, so a theme can 
 | `wallpaper` | bool | Show `wallpaper.jpg` from the theme folder (`true`), or ignore it (`false`) |
 | `wallpaper_rotation_minutes` | 0 to 1440 | Randomly rotate images in the theme's `wallpapers/` folder at this interval; 0 keeps the single-image behaviour |
 | `wallpaper_dim` | 0 to 90 | Black overlay over wallpaper images, in percent; 0 by default |
+| `dock_opacity` | 0 to 100 | Opacity of the dock band; below 100 the wallpaper shows through (100 by default) |
+| `network_name` | bool | The network pill shows the Wi-Fi network name (`true`); `false` shows only "Wi-Fi" |
+| `weather_location` | `"lat,lon"` | Current weather from Open-Meteo under the clock, every 30 minutes; empty hides it |
+| `daily_wallpaper` | bool | Bing's picture of the day (UHD source) behind Home, checked hourly |
+| `youtube_history` | bool | Continue watching row from the YouTube account history; a tile opens the video in SmartTube at its resume point |
+| `inputs_button`, `network_button` | bool | Show the Inputs and network pills (`true`); both screens stay reachable from Settings |
+| `settings_label` | bool | The word next to the Settings cog (`true`); `false` leaves the cog alone |
 | `festival` | string | Turns on a festive skin: the network pill becomes a diya whose flame follows the connection, Inputs a temple bell, Settings a marigold, and the first Home of the day gets a petal shower. `dussehra` and `diwali` have built-in greetings |
 | `festival_until` | `YYYY-MM-DD` | Last day the festive skin shows; it switches itself off after that. A malformed date turns it off |
 | `greeting` | string | Replaces the time-of-day greeting while the festive skin is on |

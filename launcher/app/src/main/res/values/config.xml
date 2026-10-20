@@ -152,4 +152,13 @@
     <!-- Continue watching row from the YouTube account history; a tile opens the video in SmartTube.
          The first start shows a google.com/device sign-in code in the row; "youtube_history" in a theme. -->
     <bool name="youtube_history">true</bool>
+
+    <!-- Opacity of the dock band, 0 to 100. Below 100 the wallpaper shows through; "dock_opacity" in a theme. -->
+    <integer name="dock_opacity">100</integer>
+
+    <!-- Top bar: the Inputs and network pills, and the word next to the Settings cog (false leaves the cog alone).
+         Both pills' screens stay reachable from Settings. "inputs_button", "network_button", "settings_label". -->
+    <bool name="inputs_button">true</bool>
+    <bool name="network_button">true</bool>
+    <bool name="settings_label">true</bool>
 </resources>

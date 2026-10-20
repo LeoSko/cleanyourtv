@@ -1,0 +1,17 @@
+{
+  "dock_apps": [
+    "org.smarttube.beta",
+    "com.stremio.one",
+    "com.kinopub",
+    "com.spotify.tv.android"
+  ],
+  "network_name": false,
+  "weather_location": "34.7030,33.0502",
+  "daily_wallpaper": true,
+  "youtube_history": true,
+  "dock_opacity": 55,
+  "inputs_button": false,
+  "network_button": false,
+  "settings_label": false,
+  "dock_title": false
+}

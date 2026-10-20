@@ -126,6 +126,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private SkyView sky;
     private String vpnApp;
     private boolean networkName = true;
+    private int dockOpacity = 100;
+    private boolean inputsButton = true;
+    private ContinueRow continueRow;
     private DailyWallpaper dailyWallpaper;
     private TextView weather;
     private String weatherLocation = "";
@@ -307,6 +310,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         vpnApp = cfg.vpnApp;
         networkName = cfg.networkName;
+        dockOpacity = cfg.dockOpacity;
+        inputsButton = cfg.inputsButton;
         weather = findViewById(R.id.weather);
         weatherLocation = cfg.weatherLocation;
         moduleCards = cfg.moduleCards;
@@ -368,7 +373,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             public void onChildViewDetachedFromWindow(@NonNull View v) {
             }
         });
-        if (dockRow) grid.addItemDecoration(new DockDecoration(COLUMNS, density));
+        if (dockRow) grid.addItemDecoration(new DockDecoration(COLUMNS, density, dockOpacity));
         if (animations) {
             int enterAnim = reducedMotion ? R.anim.tile_enter_reduced : R.anim.tile_enter;
             float enterDelay = reducedMotion ? 0f : 0.06f;
@@ -466,11 +471,16 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
             if (keyCode == KeyEvent.KEYCODE_DPAD_UP) return true;
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (continueRow != null && continueRow.focusable()) {
+                    continueRow.focus();
+                    return true;
+                }
                 // Back to the dock tile Up came from, not wherever the focus finder lands.
                 focusTile(lastFocused % COLUMNS);
                 return true;
             }
-            int firstButton = btnInputs.getVisibility() == View.VISIBLE ? R.id.btnInputs : R.id.btnWifi;
+            int firstButton = btnInputs.getVisibility() == View.VISIBLE ? R.id.btnInputs
+                    : btnWifi.getVisibility() == View.VISIBLE ? R.id.btnWifi : R.id.btnSettings;
             int leftButton = rtlMenuBar ? R.id.btnSettings : firstButton;
             int rightButton = rtlMenuBar ? firstButton : R.id.btnSettings;
             if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) return v.getId() == leftButton;
@@ -488,6 +498,33 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
         }
         if (festive) applyFestiveSkin((TextView) btnInputs, (TextView) btnSettings);
+        if (!cfg.networkButton) btnWifi.setVisibility(View.GONE);
+        if (!cfg.settingsLabel) {
+            // The cog alone, shaped like TopButtonIcon: a 42dp circle with the icon centred.
+            TextView cog = (TextView) btnSettings;
+            cog.setContentDescription(cog.getText());
+            cog.setText(null);
+            cog.setCompoundDrawablePadding(0);
+            cog.setPadding((int) (10 * density), cog.getPaddingTop(), (int) (10 * density), cog.getPaddingBottom());
+            cog.getLayoutParams().width = (int) (42 * density);
+        }
+        if (cfg.youtubeHistory) {
+            continueRow = new ContinueRow(this, root, 150, 56, new ContinueRow.Exits() {
+                @Override public void up() {
+                    View first = btnInputs.getVisibility() == View.VISIBLE ? btnInputs
+                            : btnWifi.getVisibility() == View.VISIBLE ? btnWifi : btnSettings;
+                    first.requestFocus();
+                }
+
+                @Override public void down() {
+                    focusTile(lastFocused % COLUMNS);
+                }
+
+                @Override public void focused() {
+                    hideHero();
+                }
+            });
+        }
 
         // Hide the glass when focus leaves the tiles.
         getWindow().getDecorView().getViewTreeObserver().addOnGlobalFocusChangeListener((oldF, newF) -> {
@@ -569,6 +606,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         wallpaperPlayer.start();
         if (dailyWallpaper != null) dailyWallpaper.update();
         updateWeather();
+        if (continueRow != null) continueRow.start();
         handler.postDelayed(minuteTick, MINUTE_MS);
         if (festive && diya != null) {
             diya.start();
@@ -662,6 +700,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         super.onPause();
         endReorder();   // Home or another app while reordering keeps the order so far
         wallpaperPlayer.stop();
+        if (continueRow != null) continueRow.stop();
         stopAmbientAnimation();
         heroName.animate().cancel();
         ambient.animate().cancel();
@@ -697,6 +736,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         wallpaperPlayer.close();
         if (dailyWallpaper != null) dailyWallpaper.close();
         weatherWorker.shutdownNow();
+        if (continueRow != null) continueRow.close();
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         TvInputManager tim = (TvInputManager) getSystemService(TV_INPUT_SERVICE);
         if (tim != null) tim.unregisterCallback(inputCallback);
@@ -1435,7 +1475,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     rtlAppGrid, keyCode == KeyEvent.KEYCODE_DPAD_LEFT);
         }
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-            if (position < COLUMNS) return false;          // dock row: let focus move to the top bar
+            if (position < COLUMNS) {
+                if (continueRow == null || !continueRow.focusable()) return false;   // dock row: on to the top bar
+                continueRow.focus();
+                return true;
+            }
             target = position - COLUMNS;
         } else {
             int lastRowStart = ((count - 1) / COLUMNS) * COLUMNS;
@@ -1758,7 +1802,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 }
             }
         }
-        btnInputs.setVisibility(any ? View.VISIBLE : View.GONE);
+        btnInputs.setVisibility(any && inputsButton ? View.VISIBLE : View.GONE);
     }
 
     /** The Live TV app's launch intent: its leanback entry point, or the configured action if it has none. */

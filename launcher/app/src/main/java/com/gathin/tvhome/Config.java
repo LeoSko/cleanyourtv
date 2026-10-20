@@ -98,6 +98,12 @@ final class Config {
     final boolean dailyWallpaper;
     /** Continue watching row from the YouTube account history, opened in SmartTube (config.xml youtube_history). */
     final boolean youtubeHistory;
+    /** Opacity of the dock band, 0 to 100 (config.xml dock_opacity); 100 is the solid band. */
+    final int dockOpacity;
+    /** Top bar pills (config.xml inputs_button, network_button) and the word next to the Settings cog (settings_label). */
+    final boolean inputsButton;
+    final boolean networkButton;
+    final boolean settingsLabel;
 
     private Config(List<String> dockApps, boolean fillDock, List<String> hiddenApps, String liveTvPackage,
                    String liveTvAction, String sourcePanelService, String sourcePanelAction, String inputAction,
@@ -107,7 +113,12 @@ final class Config {
                    int[] settingsKeycodes, boolean settingsKeyPanel, boolean wallpaperEnabled, File wallpaper, List<File> wallpapers,
                    int wallpaperRotationMinutes, int wallpaperDim, boolean overlayApplied,
                    Festival festival, int[] inputKeycodes, List<String> appKeys,
-                   boolean networkName, String weatherLocation, boolean dailyWallpaper, boolean youtubeHistory) {
+                   boolean networkName, String weatherLocation, boolean dailyWallpaper, boolean youtubeHistory,
+                   int dockOpacity, boolean inputsButton, boolean networkButton, boolean settingsLabel) {
+        this.dockOpacity = dockOpacity;
+        this.inputsButton = inputsButton;
+        this.networkButton = networkButton;
+        this.settingsLabel = settingsLabel;
         this.networkName = networkName;
         this.weatherLocation = weatherLocation;
         this.dailyWallpaper = dailyWallpaper;
@@ -190,6 +201,10 @@ final class Config {
         String weatherLocation = res.getString(R.string.weather_location).trim();
         boolean dailyWallpaper = res.getBoolean(R.bool.daily_wallpaper);
         boolean youtubeHistory = res.getBoolean(R.bool.youtube_history);
+        int dockOpacity = res.getInteger(R.integer.dock_opacity);
+        boolean inputsButton = res.getBoolean(R.bool.inputs_button);
+        boolean networkButton = res.getBoolean(R.bool.network_button);
+        boolean settingsLabel = res.getBoolean(R.bool.settings_label);
         boolean applied = false;
 
         File dir = dir(ctx);
@@ -230,6 +245,10 @@ final class Config {
             weatherLocation = string(json, "weather_location", weatherLocation).trim();
             dailyWallpaper = bool(json, "daily_wallpaper", dailyWallpaper);
             youtubeHistory = bool(json, "youtube_history", youtubeHistory);
+            dockOpacity = integer(json, "dock_opacity", dockOpacity, 0, 100);
+            inputsButton = bool(json, "inputs_button", inputsButton);
+            networkButton = bool(json, "network_button", networkButton);
+            settingsLabel = bool(json, "settings_label", settingsLabel);
         }
         // A theme push or reset invalidates choices made on the TV. On first use, remember the
         // current theme without clearing choices from an older launcher version.
@@ -260,7 +279,8 @@ final class Config {
                 shamsi, greetingName, moduleCards, reducedMotion, dockTitle, dockRow, reorderButton, vpn, homeSettings, showStats, library, background,
                 Math.max(0, Math.min(100, skyIntensity)), settingsKeycodes, settingsKeyPanel, wallpaperEnabled, wallpaper,
                 wallpapers, rotationMinutes, wallpaperDim, applied,
-                festival, inputKeycodes, appKeys, networkName, weatherLocation, dailyWallpaper, youtubeHistory);
+                festival, inputKeycodes, appKeys, networkName, weatherLocation, dailyWallpaper, youtubeHistory,
+                Math.max(0, Math.min(100, dockOpacity)), inputsButton, networkButton, settingsLabel);
     }
 
     private static void syncThemeChoices(SharedPreferences choices, File dir, File config) {

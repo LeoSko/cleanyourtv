@@ -1,0 +1,400 @@
+package com.gathin.tvhome;
+
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Outline;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.core.content.res.ResourcesCompat;
+
+import java.io.File;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Continue watching (config.xml youtube_history): unfinished videos from the YouTube account history
+ * under the header; OK opens one in SmartTube at its resume point. Until the account is signed in, the
+ * row holds one card with the google.com/device code instead.
+ */
+final class ContinueRow {
+    private static final String TAG = "ContinueRow";
+    private static final String SMARTTUBE = "org.smarttube.beta";
+    private static final int MAX_VIDEOS = 10;
+    private static final long REFRESH_MS = 60_000L;
+
+    /** Where focus goes when it leaves the row. */
+    interface Exits {
+        void up();
+
+        void down();
+
+        void focused();
+    }
+
+    private final Context context;
+    private final YouTube youtube;
+    private final Exits exits;
+    private final float density;
+    private final LinearLayout block;
+    private final TextView label;
+    private final HorizontalScrollView scroller;
+    private final LinearLayout cards;
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Map<String, Bitmap> thumbnails = new HashMap<>();
+    private final Runnable poll = this::pollSignIn;
+    private YouTube.SignIn signIn;
+    private boolean visible;
+    private boolean loading;
+    private long fetched;
+    private int lastFocused;
+
+    ContinueRow(Context context, FrameLayout root, int topDp, int startDp, Exits exits) {
+        this.context = context;
+        this.exits = exits;
+        density = context.getResources().getDisplayMetrics().density;
+        youtube = new YouTube(context.getSharedPreferences("youtube", Context.MODE_PRIVATE));
+        block = new LinearLayout(context);
+        block.setOrientation(LinearLayout.VERTICAL);
+        block.setClipChildren(false);
+        block.setClipToPadding(false);
+        block.setVisibility(View.GONE);
+        label = new TextView(context);
+        label.setText(R.string.continue_watching);
+        label.setAllCaps(true);
+        label.setLetterSpacing(0.22f);
+        label.setTextSize(12f);
+        label.setTextColor(0xB3FFFFFF);
+        label.setTypeface(ResourcesCompat.getFont(context, R.font.outfit_medium));
+        label.setPadding(dp(4), 0, 0, dp(8));
+        block.addView(label);
+        scroller = new HorizontalScrollView(context);
+        scroller.setHorizontalScrollBarEnabled(false);
+        scroller.setClipChildren(false);
+        scroller.setClipToPadding(false);
+        scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        // Room for a focused card to grow without being cut by the scroller.
+        scroller.setPadding(dp(4), dp(6), dp(24), dp(6));
+        cards = new LinearLayout(context);
+        cards.setOrientation(LinearLayout.HORIZONTAL);
+        cards.setClipChildren(false);
+        scroller.addView(cards);
+        block.addView(scroller);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(topDp);
+        lp.leftMargin = dp(startDp);
+        lp.rightMargin = dp(startDp);
+        // Above the main layout, below the glass highlight (the last child).
+        root.addView(block, root.getChildCount() - 1, lp);
+    }
+
+    /** True when the row shows something focus can move to. */
+    boolean focusable() {
+        return block.getVisibility() == View.VISIBLE && cards.getChildCount() > 0;
+    }
+
+    void focus() {
+        if (!focusable()) return;
+        cards.getChildAt(Math.min(lastFocused, cards.getChildCount() - 1)).requestFocus();
+    }
+
+    void start() {
+        visible = true;
+        if (!youtube.signedIn()) {
+            if (signIn == null || System.currentTimeMillis() > signIn.expiresAt) beginSignIn();
+            else main.postDelayed(poll, signIn.intervalMs);
+            return;
+        }
+        if (!loading && System.currentTimeMillis() - fetched > REFRESH_MS) load();
+    }
+
+    void stop() {
+        visible = false;
+        main.removeCallbacks(poll);
+    }
+
+    void close() {
+        stop();
+        worker.shutdownNow();
+    }
+
+    private void load() {
+        loading = true;
+        worker.execute(() -> {
+            List<YouTube.Video> videos = null;
+            try {
+                videos = youtube.history(MAX_VIDEOS);
+            } catch (Exception e) {
+                Log.w(TAG, "history: " + e);
+            }
+            List<YouTube.Video> shown = videos;
+            main.post(() -> {
+                loading = false;
+                if (shown == null) {
+                    if (!youtube.signedIn() && visible) beginSignIn();   // the refresh token was revoked
+                    return;
+                }
+                fetched = System.currentTimeMillis();
+                showVideos(shown);
+            });
+        });
+    }
+
+    private void beginSignIn() {
+        worker.execute(() -> {
+            YouTube.SignIn started = null;
+            try {
+                started = youtube.startSignIn();
+            } catch (Exception e) {
+                Log.w(TAG, "sign-in: " + e);
+            }
+            YouTube.SignIn shown = started;
+            main.post(() -> {
+                signIn = shown;
+                if (shown == null) return;
+                showSignIn(shown);
+                if (visible) main.postDelayed(poll, shown.intervalMs);
+            });
+        });
+    }
+
+    private void pollSignIn() {
+        YouTube.SignIn pending = signIn;
+        if (pending == null || !visible) return;
+        if (System.currentTimeMillis() > pending.expiresAt) {
+            beginSignIn();
+            return;
+        }
+        worker.execute(() -> {
+            boolean done = false;
+            try {
+                done = youtube.finishSignIn(pending);
+            } catch (Exception e) {
+                Log.w(TAG, "sign-in poll: " + e);
+            }
+            boolean signedIn = done;
+            main.post(() -> {
+                if (signedIn) {
+                    signIn = null;
+                    load();
+                } else if (visible) {
+                    main.postDelayed(poll, pending.intervalMs);
+                }
+            });
+        });
+    }
+
+    private void showSignIn(YouTube.SignIn s) {
+        boolean hadFocus = cards.hasFocus();
+        cards.removeAllViews();
+        TextView card = new TextView(context);
+        card.setText(context.getString(R.string.youtube_sign_in, s.verificationUrl, s.userCode));
+        card.setTextColor(0xFFFFFFFF);
+        card.setTextSize(15f);
+        card.setLineSpacing(dp(4), 1f);
+        card.setTypeface(ResourcesCompat.getFont(context, R.font.outfit_regular));
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(18), 0, dp(18), 0);
+        card.setBackground(rounded(0x99141416));
+        card.setOnClickListener(v -> beginSignIn());
+        cards.addView(card, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(90)));
+        setUpFocus(card, 0, 1);
+        block.setVisibility(View.VISIBLE);
+        if (hadFocus) card.requestFocus();
+    }
+
+    private void showVideos(List<YouTube.Video> videos) {
+        boolean hadFocus = cards.hasFocus();
+        cards.removeAllViews();
+        Map<String, Bitmap> keep = new HashMap<>();
+        for (int i = 0; i < videos.size(); i++) {
+            YouTube.Video video = videos.get(i);
+            View card = videoCard(video, keep);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(160), ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = dp(18);
+            cards.addView(card, lp);
+            setUpFocus(card, i, videos.size());
+        }
+        thumbnails.clear();
+        thumbnails.putAll(keep);
+        block.setVisibility(videos.isEmpty() ? View.GONE : View.VISIBLE);
+        if (videos.isEmpty() && hadFocus) exits.down();
+        else if (hadFocus) focus();
+    }
+
+    private View videoCard(YouTube.Video video, Map<String, Bitmap> keep) {
+        LinearLayout item = new LinearLayout(context);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setFocusable(true);
+        item.setClipChildren(false);
+        FrameLayout frame = new FrameLayout(context);
+        frame.setBackground(rounded(0xFF222226));
+        frame.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(10));
+            }
+        });
+        frame.setClipToOutline(true);
+        ImageView thumb = new ImageView(context);
+        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        frame.addView(thumb, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        Bitmap cached = thumbnails.get(video.id);
+        if (cached != null) {
+            thumb.setImageBitmap(cached);
+            keep.put(video.id, cached);
+        } else {
+            loadThumbnail(video, thumb);
+        }
+        View track = new View(context);
+        track.setBackgroundColor(0x66000000);
+        FrameLayout.LayoutParams trackLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4), Gravity.BOTTOM);
+        frame.addView(track, trackLp);
+        View progress = new View(context);
+        progress.setBackgroundColor(0xFFFF2D3C);
+        FrameLayout.LayoutParams progressLp = new FrameLayout.LayoutParams(dp(160) * video.percent / 100, dp(4), Gravity.BOTTOM);
+        frame.addView(progress, progressLp);
+        TextView left = new TextView(context);
+        left.setText(timeLeft(video.secondsLeft));
+        left.setTextSize(11f);
+        left.setTextColor(0xFFFFFFFF);
+        left.setTypeface(ResourcesCompat.getFont(context, R.font.outfit_medium));
+        left.setPadding(dp(6), dp(1), dp(6), dp(2));
+        left.setBackground(rounded(0xCC000000, 6));
+        FrameLayout.LayoutParams leftLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
+        leftLp.setMargins(0, 0, dp(6), dp(9));
+        frame.addView(left, leftLp);
+        item.addView(frame, new LinearLayout.LayoutParams(dp(160), dp(90)));
+        TextView title = new TextView(context);
+        title.setText(video.title);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.setTextSize(13f);
+        title.setTextColor(0xB3FFFFFF);
+        title.setTypeface(ResourcesCompat.getFont(context, R.font.outfit_regular));
+        title.setShadowLayer(dp(3), 0, 0, 0x99000000);
+        title.setPadding(dp(2), dp(6), dp(2), 0);
+        item.addView(title);
+        item.setOnClickListener(v -> open(video));
+        item.setOnFocusChangeListener((v, focused) -> {
+            v.animate().scaleX(focused ? 1.08f : 1f).scaleY(focused ? 1.08f : 1f).setDuration(150).start();
+            frame.setForeground(focused ? stroke() : null);
+            title.setTextColor(focused ? 0xFFFFFFFF : 0xB3FFFFFF);
+        });
+        return item;
+    }
+
+    private void setUpFocus(View card, int index, int count) {
+        card.setFocusable(true);
+        card.setOnKeyListener((v, keyCode, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            switch (keyCode) {
+                case KeyEvent.KEYCODE_DPAD_UP:
+                    exits.up();
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_DOWN:
+                    exits.down();
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_LEFT:
+                    return index == 0;
+                case KeyEvent.KEYCODE_DPAD_RIGHT:
+                    return index == count - 1;
+                default:
+                    return false;
+            }
+        });
+        View.OnFocusChangeListener inner = card.getOnFocusChangeListener();
+        card.setOnFocusChangeListener((v, focused) -> {
+            if (inner != null) inner.onFocusChange(v, focused);
+            if (focused) {
+                lastFocused = index;
+                exits.focused();
+            }
+        });
+    }
+
+    private void open(YouTube.Video video) {
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(video.watchUrl()))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            context.startActivity(new Intent(intent).setPackage(SMARTTUBE));
+        } catch (ActivityNotFoundException e) {
+            try {
+                context.startActivity(intent);
+            } catch (ActivityNotFoundException ignored) {
+                Log.w(TAG, "nothing opens " + video.watchUrl());
+            }
+        }
+        fetched = 0;   // back on Home, read the history again: this video moved on
+    }
+
+    private void loadThumbnail(YouTube.Video video, ImageView into) {
+        worker.execute(() -> {
+            Bitmap bitmap = null;
+            File file = new File(context.getCacheDir(), "thumb_" + video.id + ".jpg");
+            try {
+                if (!file.isFile()) Net.download(video.thumbnailUrl(), file);
+                bitmap = BitmapFactory.decodeFile(file.getPath());
+            } catch (Exception e) {
+                Log.w(TAG, "thumbnail " + video.id + ": " + e);
+            }
+            Bitmap shown = bitmap;
+            if (shown == null) return;
+            main.post(() -> {
+                thumbnails.put(video.id, shown);
+                into.setImageBitmap(shown);
+            });
+        });
+    }
+
+    private String timeLeft(int seconds) {
+        int minutes = Math.max(1, Math.round(seconds / 60f));
+        if (minutes < 60) return context.getString(R.string.minutes_left, minutes);
+        return context.getString(R.string.hours_minutes_left, minutes / 60, minutes % 60);
+    }
+
+    private GradientDrawable rounded(int color) {
+        return rounded(color, 10);
+    }
+
+    private GradientDrawable rounded(int color, int radiusDp) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radiusDp));
+        return d;
+    }
+
+    private GradientDrawable stroke() {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(0);
+        d.setCornerRadius(dp(10));
+        d.setStroke(dp(3), 0xFFFFFFFF);
+        return d;
+    }
+
+    private int dp(float v) {
+        return Math.round(v * density);
+    }
+}
