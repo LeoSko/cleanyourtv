@@ -129,6 +129,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private int dockOpacity = 100;
     private boolean inputsButton = true;
     private ContinueRow continueRow;
+    private boolean resumed;
     private DailyWallpaper dailyWallpaper;
     private TextView weather;
     private String weatherLocation = "";
@@ -202,6 +203,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         @Override
         public void onAvailable(@NonNull Network network) {
             handler.post(MainActivity.this::updateWifiLabel);
+            // At boot Home starts before the network: fetch what failed as soon as it is up.
+            handler.post(MainActivity.this::onNetworkUp);
         }
 
         @Override
@@ -226,6 +229,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         @Override
         public void onAvailable(@NonNull Network network) {
             handler.post(MainActivity.this::updateWifiLabel);
+            // At boot Home starts before the network: fetch what failed as soon as it is up.
+            handler.post(MainActivity.this::onNetworkUp);
         }
 
         @Override
@@ -594,6 +599,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             return;
         }
         promptsPaused = false;
+        resumed = true;
         if (rebuildOnResume) {
             tilesReady = false;
             reloadApps(true);
@@ -700,6 +706,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     protected void onPause() {
         super.onPause();
         endReorder();   // Home or another app while reordering keeps the order so far
+        resumed = false;
         wallpaperPlayer.stop();
         if (continueRow != null) continueRow.stop();
         stopAmbientAnimation();
@@ -1691,6 +1698,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
     }
 
+    private void onNetworkUp() {
+        if (!resumed) return;   // onResume fetches anyway when Home comes back
+        if (weather.getVisibility() != View.VISIBLE) weatherFetched = 0;
+        updateWeather();
+        if (dailyWallpaper != null) dailyWallpaper.update();
+        if (continueRow != null) continueRow.start();
+    }
+
     /** Refreshes the weather line every 30 minutes (1 after a failure, e.g. no network yet at boot) while Home is visible. */
     private void updateWeather() {
         if (weatherLocation.isEmpty() || weatherLoading) return;
@@ -1708,7 +1723,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             handler.post(() -> {
                 weatherLoading = false;
                 weatherFetched = shown != null ? System.currentTimeMillis()
-                        : System.currentTimeMillis() - 29 * MINUTE_MS;
+                        : System.currentTimeMillis() - 30 * MINUTE_MS + 45_000L;
                 if (shown != null) {
                     weather.setText(shown);
                     weather.setVisibility(View.VISIBLE);

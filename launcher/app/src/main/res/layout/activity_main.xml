@@ -126,6 +126,25 @@
                         android:layout_marginBottom="9dp"
                         android:orientation="vertical">
 
+                        <!-- Current weather (weather_location) above the date; gone while there is no reading. The
+                             column sits on the clock's baseline, so the date does not move when it appears. -->
+                        <TextView
+                            android:id="@+id/weather"
+                            android:gravity="left"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="6dp"
+                            android:singleLine="true"
+                            android:ellipsize="end"
+                            android:textColor="#E6FFFFFF"
+                            android:textSize="17sp"
+                            android:fontFamily="@font/outfit_regular"
+                            android:letterSpacing="0.02"
+                            android:includeFontPadding="false"
+                            android:shadowColor="#99000000"
+                            android:shadowRadius="6"
+                            android:visibility="gone" />
+
                         <!-- Shamsi date ("27 Mehr 1405"), shown when shamsi_date is on. -->
                         <TextView
                             android:id="@+id/shamsiDate"
@@ -162,35 +181,12 @@
 
             </LinearLayout>
 
-            <!-- Current weather (weather_location). Outside leftBlock like the stats line, so the top buttons stay
-                 level with the clock row; gone while there is no reading. -->
-            <TextView
-                android:id="@+id/weather"
-                android:layout_width="0dp"
-                android:layout_below="@id/leftBlock"
-                android:layout_alignStart="@id/leftBlock"
-                android:layout_alignEnd="@id/leftBlock"
-                android:gravity="left"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:layout_marginTop="4dp"
-                android:singleLine="true"
-                android:ellipsize="end"
-                android:textColor="#E6FFFFFF"
-                android:textSize="17sp"
-                android:fontFamily="@font/outfit_regular"
-                android:letterSpacing="0.02"
-                android:shadowColor="#99000000"
-                android:shadowRadius="6"
-                android:focusable="false"
-                android:visibility="gone" />
-
             <!-- Shown only when show_stats is on. Outside leftBlock, so the top buttons stay level with the clock
                  row; gone, it takes no space. -->
             <TextView
                 android:id="@+id/stats"
                 android:layout_width="0dp"
-                android:layout_below="@id/weather"
+                android:layout_below="@id/leftBlock"
                 android:layout_alignStart="@id/leftBlock"
                 android:layout_alignEnd="@id/leftBlock"
                 android:gravity="left"

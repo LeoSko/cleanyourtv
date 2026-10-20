@@ -91,14 +91,15 @@ final class ContinueRow {
         block.addView(label);
         scroller = new HorizontalScrollView(context);
         scroller.setHorizontalScrollBarEnabled(false);
-        scroller.setClipToPadding(false);
         scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        // A focused card grows 8% (about 7dp a side): the padding gives the end cards room for it and
-        // their outline, and the block is shifted out by the same amount so the first card stays in line.
-        scroller.setPadding(dp(4 + EDGE_DP), dp(8), dp(EDGE_DP), dp(8));
         cards = new LinearLayout(context);
         cards.setOrientation(LinearLayout.HORIZONTAL);
         cards.setClipChildren(false);
+        cards.setClipToPadding(false);
+        // A focused card grows 8% (about 7dp a side). The scroller clips the strip at the strip's bounds, so
+        // the room for that and the outline is the strip's own padding; the block is shifted out by the
+        // same amount so the first card stays in line with the clock.
+        cards.setPadding(dp(4 + EDGE_DP), dp(8), dp(EDGE_DP), dp(8));
         scroller.addView(cards);
         block.addView(scroller);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
@@ -332,7 +333,20 @@ final class ContinueRow {
             if (focused) {
                 lastFocused = index;
                 exits.focused();
+                keepClear(v);
             }
+        });
+    }
+
+    /** Scrolls so the focused card keeps EDGE_DP to both ends of the row; the scroller alone stops flush. */
+    private void keepClear(View card) {
+        scroller.post(() -> {
+            int edge = dp(EDGE_DP);
+            int x = scroller.getScrollX();
+            int min = card.getRight() + edge - scroller.getWidth();
+            int max = card.getLeft() - edge;
+            if (x < min) scroller.smoothScrollTo(min, 0);
+            else if (x > max) scroller.smoothScrollTo(Math.max(0, max), 0);
         });
     }
 
