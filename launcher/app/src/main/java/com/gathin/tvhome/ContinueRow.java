@@ -12,6 +12,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.SoundEffectConstants;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -66,6 +67,7 @@ final class ContinueRow {
     private final Runnable poll = this::pollSignIn;
     private YouTube.SignIn signIn;
     private boolean visible;
+    private boolean aside;
     private boolean loading;
     private long fetched;
     private int lastFocused;
@@ -111,9 +113,26 @@ final class ContinueRow {
         root.addView(block, root.getChildCount() - 1, lp);
     }
 
+    /**
+     * The row floats over the grid's top, so it steps aside (slides up, fades) while focus is in the rows
+     * below the dock, and comes back on the dock, the row or the top bar.
+     */
+    void setAside(boolean aside) {
+        if (aside == this.aside) return;
+        this.aside = aside;
+        // A faded row must not catch focus from the focus finder.
+        block.setDescendantFocusability(aside ? ViewGroup.FOCUS_BLOCK_DESCENDANTS : ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        block.animate().cancel();
+        if (aside) {
+            block.animate().alpha(0f).translationY(-dp(40)).setDuration(220).start();
+        } else {
+            block.animate().alpha(1f).translationY(0f).setDuration(220).start();
+        }
+    }
+
     /** True when the row shows something focus can move to. */
     boolean focusable() {
-        return block.getVisibility() == View.VISIBLE && cards.getChildCount() > 0;
+        return block.getVisibility() == View.VISIBLE && !aside && cards.getChildCount() > 0;
     }
 
     void focus() {
@@ -312,17 +331,29 @@ final class ContinueRow {
         card.setFocusable(true);
         card.setOnKeyListener((v, keyCode, event) -> {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            // Every move is made here, with the click the dock and grid make: HorizontalScrollView would move
+            // focus on Left/Right itself, silently. The row's ends do not move and stay silent.
             switch (keyCode) {
                 case KeyEvent.KEYCODE_DPAD_UP:
+                    v.playSoundEffect(SoundEffectConstants.NAVIGATION_UP);
                     exits.up();
                     return true;
                 case KeyEvent.KEYCODE_DPAD_DOWN:
+                    v.playSoundEffect(SoundEffectConstants.NAVIGATION_DOWN);
                     exits.down();
                     return true;
                 case KeyEvent.KEYCODE_DPAD_LEFT:
-                    return index == 0;
+                    if (index > 0) {
+                        v.playSoundEffect(SoundEffectConstants.NAVIGATION_LEFT);
+                        cards.getChildAt(index - 1).requestFocus();
+                    }
+                    return true;
                 case KeyEvent.KEYCODE_DPAD_RIGHT:
-                    return index == count - 1;
+                    if (index < count - 1) {
+                        v.playSoundEffect(SoundEffectConstants.NAVIGATION_RIGHT);
+                        cards.getChildAt(index + 1).requestFocus();
+                    }
+                    return true;
                 default:
                     return false;
             }

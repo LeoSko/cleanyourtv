@@ -478,6 +478,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
             if (keyCode == KeyEvent.KEYCODE_DPAD_UP) return true;
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                // Moved by hand, so the click the focus finder would make comes from here.
+                v.playSoundEffect(SoundEffectConstants.NAVIGATION_DOWN);
                 if (continueRow != null && continueRow.focusable()) {
                     continueRow.focus();
                     return true;
@@ -1097,6 +1099,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             springY.animateToFinalPosition(y - glassScrollShift);
         }
         View item = (View) card.getParent();
+        if (continueRow != null) continueRow.setAside(!dockRow || position >= COLUMNS);
         if (dockRow && position < COLUMNS) {
             // Dock: park it at the bottom of the screen and show the top shelf for this app.
             int decoratedTop = item.getTop() - (int) (6 * density);
@@ -1514,6 +1517,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
             if (position < COLUMNS) {
                 if (continueRow == null || !continueRow.focusable()) return false;   // dock row: on to the top bar
+                grid.playSoundEffect(SoundEffectConstants.NAVIGATION_UP);
                 continueRow.focus();
                 return true;
             }
