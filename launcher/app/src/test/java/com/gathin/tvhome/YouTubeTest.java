@@ -5,6 +5,7 @@ import static org.junit.Assert.assertEquals;
 import org.json.JSONObject;
 import org.junit.Test;
 
+import java.util.Collections;
 import java.util.List;
 
 public class YouTubeTest {
@@ -20,7 +21,18 @@ public class YouTubeTest {
     }
 
     private static List<YouTube.Video> parse(String... tiles) throws Exception {
-        return YouTube.parseHistory(new JSONObject("{\"items\":[" + String.join(",", tiles) + "]}"), 10);
+        return YouTube.parseHistory(new JSONObject("{\"items\":[" + String.join(",", tiles) + "]}"), 10,
+                Collections.emptySet());
+    }
+
+    @Test
+    public void skipsHiddenVideosBeforeTheLimit() throws Exception {
+        List<YouTube.Video> v = YouTube.parseHistory(new JSONObject("{\"items\":["
+                + tile("a", 50, "30:00", 900) + "," + tile("b", 50, "30:00", 900) + ","
+                + tile("c", 50, "30:00", 900) + "]}"), 2, Collections.singleton("a"));
+        assertEquals(2, v.size());
+        assertEquals("b", v.get(0).id);
+        assertEquals("c", v.get(1).id);
     }
 
     @Test

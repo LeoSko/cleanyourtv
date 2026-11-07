@@ -118,17 +118,20 @@ final class YouTube {
         return true;
     }
 
-    /** The unfinished videos, most recent first; signs out when Google no longer accepts the refresh token. */
-    List<Video> history(int limit) throws IOException, JSONException {
+    /**
+     * The unfinished videos, most recent first, without the hidden ids; signs out when Google no longer
+     * accepts the refresh token.
+     */
+    List<Video> history(int limit, Set<String> hidden) throws IOException, JSONException {
         String body = "{\"context\":{\"client\":{\"clientName\":\"TVHTML5\",\"clientVersion\":\"" + CLIENT_VERSION
                 + "\",\"hl\":\"en\",\"gl\":\"US\"}},\"browseId\":\"FEhistory\"}";
         Map<String, String> headers = new HashMap<>();
         headers.put("Authorization", "Bearer " + accessToken());
         headers.put("User-Agent", "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version");
-        return parseHistory(new JSONObject(Net.post(BROWSE, "application/json", body, headers)), limit);
+        return parseHistory(new JSONObject(Net.post(BROWSE, "application/json", body, headers)), limit, hidden);
     }
 
-    static List<Video> parseHistory(JSONObject page, int limit) {
+    static List<Video> parseHistory(JSONObject page, int limit, Set<String> hidden) {
         List<JSONObject> tiles = new ArrayList<>();
         collectTiles(page, tiles);
         List<Video> videos = new ArrayList<>();
@@ -154,7 +157,7 @@ final class YouTube {
             int left = Math.max(0, duration - (start > 0 ? start : duration * percent / 100));
             if (left < MIN_SECONDS_LEFT) continue;
             String id = tile.optString("contentId");
-            if (id.isEmpty() || seen.contains(id)) continue;
+            if (id.isEmpty() || seen.contains(id) || hidden.contains(id)) continue;
             seen.add(id);
             videos.add(new Video(id, text(meta != null ? meta.optJSONObject("title") : null),
                     firstLine(meta), percent, start, left));

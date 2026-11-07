@@ -3,9 +3,12 @@ package com.gathin.tvhome;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.graphics.Outline;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Handler;
@@ -14,6 +17,7 @@ import android.util.Log;
 import android.view.Gravity;
 import android.view.SoundEffectConstants;
 import android.view.KeyEvent;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
@@ -21,21 +25,27 @@ import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.PopupWindow;
 import android.widget.TextView;
 
 import androidx.core.content.res.ResourcesCompat;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
  * Continue watching (config.xml youtube_history): unfinished videos from the YouTube account history
- * under the header; OK opens one in SmartTube at its resume point. Until the account is signed in, the
- * row holds one card with the google.com/device code instead.
+ * under the header; OK opens one in SmartTube at its resume point, a long press opens a menu that can also
+ * remove it from the row for good. Until the account is signed in, the row holds one card with the
+ * google.com/device code instead.
  */
 final class ContinueRow {
     private static final String TAG = "ContinueRow";
@@ -43,6 +53,8 @@ final class ContinueRow {
     private static final int MAX_VIDEOS = 10;
     private static final long REFRESH_MS = 60_000L;
     private static final int EDGE_DP = 14;
+    /** Video ids removed from the row with the long-press menu. */
+    private static final String HIDDEN = "hidden";
 
     /** Where focus goes when it leaves the row. */
     interface Exits {
@@ -55,6 +67,7 @@ final class ContinueRow {
 
     private final Context context;
     private final YouTube youtube;
+    private final SharedPreferences prefs;
     private final Exits exits;
     private final float density;
     private final LinearLayout block;
@@ -65,6 +78,8 @@ final class ContinueRow {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Map<String, Bitmap> thumbnails = new HashMap<>();
     private final Runnable poll = this::pollSignIn;
+    private List<YouTube.Video> videos = Collections.emptyList();
+    private PopupWindow actions;
     private YouTube.SignIn signIn;
     private boolean visible;
     private boolean aside;
@@ -77,6 +92,7 @@ final class ContinueRow {
         this.exits = exits;
         density = context.getResources().getDisplayMetrics().density;
         youtube = new YouTube(context.getSharedPreferences("youtube", Context.MODE_PRIVATE));
+        prefs = context.getSharedPreferences("continue_row", Context.MODE_PRIVATE);
         block = new LinearLayout(context);
         block.setOrientation(LinearLayout.VERTICAL);
         block.setClipChildren(false);
@@ -153,6 +169,7 @@ final class ContinueRow {
     void stop() {
         visible = false;
         main.removeCallbacks(poll);
+        if (actions != null) actions.dismiss();
     }
 
     void close() {
@@ -162,10 +179,11 @@ final class ContinueRow {
 
     private void load() {
         loading = true;
+        Set<String> hidden = hidden();
         worker.execute(() -> {
             List<YouTube.Video> videos = null;
             try {
-                videos = youtube.history(MAX_VIDEOS);
+                videos = youtube.history(MAX_VIDEOS, hidden);
             } catch (Exception e) {
                 Log.w(TAG, "history: " + e);
             }
@@ -177,6 +195,8 @@ final class ContinueRow {
                     return;
                 }
                 fetched = System.currentTimeMillis();
+                Set<String> hiddenNow = hidden();   // a card removed while this read ran stays out
+                shown.removeIf(video -> hiddenNow.contains(video.id));
                 showVideos(shown);
             });
         });
@@ -246,6 +266,7 @@ final class ContinueRow {
     }
 
     private void showVideos(List<YouTube.Video> videos) {
+        this.videos = videos;
         boolean hadFocus = cards.hasFocus();
         cards.removeAllViews();
         Map<String, Bitmap> keep = new HashMap<>();
@@ -319,6 +340,10 @@ final class ContinueRow {
         title.setPadding(dp(2), dp(6), dp(2), 0);
         item.addView(title);
         item.setOnClickListener(v -> open(video));
+        item.setOnLongClickListener(v -> {
+            showActions(video, v);
+            return true;
+        });
         item.setOnFocusChangeListener((v, focused) -> {
             v.animate().scaleX(focused ? 1.08f : 1f).scaleY(focused ? 1.08f : 1f).setDuration(150).start();
             frame.setForeground(focused ? stroke() : null);
@@ -394,6 +419,60 @@ final class ContinueRow {
             }
         }
         fetched = 0;   // back on Home, read the history again: this video moved on
+    }
+
+    /** The long-press menu under the card: Play, or remove the video from the row. */
+    private void showActions(YouTube.Video video, View card) {
+        if (actions != null) actions.dismiss();
+        View panel = LayoutInflater.from(context).inflate(R.layout.popup_inputs, null);
+        LinearLayout rows = panel.findViewById(R.id.rows);
+        PopupWindow menu = new PopupWindow(panel, ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        actions = menu;
+        menu.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        menu.setAnimationStyle(0);
+        menu.setOnDismissListener(() -> {
+            if (actions == menu) actions = null;
+            if (card.isAttachedToWindow()) card.requestFocus();
+        });
+        addAction(rows, R.string.continue_play, () -> {
+            menu.dismiss();
+            open(video);
+        });
+        addAction(rows, R.string.continue_hide, () -> {
+            menu.dismiss();
+            hide(video);
+        });
+        menu.showAsDropDown(card, 0, dp(8));
+        rows.getChildAt(0).requestFocus();
+    }
+
+    private void addAction(LinearLayout rows, int label, Runnable action) {
+        View row = LayoutInflater.from(context).inflate(R.layout.item_input, rows, false);
+        ((TextView) row.findViewById(R.id.title)).setText(label);
+        row.setFocusableInTouchMode(true);
+        row.findViewById(R.id.icon).setVisibility(View.GONE);
+        row.findViewById(R.id.dot).setVisibility(View.GONE);
+        row.findViewById(R.id.status).setVisibility(View.GONE);
+        row.setOnClickListener(v -> action.run());
+        rows.addView(row);
+    }
+
+    /** Keeps the video out of the row from now on and takes its card out at once. */
+    private void hide(YouTube.Video video) {
+        Set<String> hidden = hidden();
+        hidden.add(video.id);
+        prefs.edit().putStringSet(HIDDEN, hidden).apply();
+        List<YouTube.Video> rest = new ArrayList<>(videos);
+        rest.remove(video);
+        showVideos(rest);
+        fetched = 0;   // a card from further back in the history can take the free place
+        if (visible && !loading) load();
+    }
+
+    /** A copy: the set SharedPreferences returns must not be changed. */
+    private Set<String> hidden() {
+        return new HashSet<>(prefs.getStringSet(HIDDEN, Collections.emptySet()));
     }
 
     private void loadThumbnail(YouTube.Video video, ImageView into) {
