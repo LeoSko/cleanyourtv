@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The kino.pub API that KinoPub.java reads the "I'm watching" list from, and its poster server. -->
+<resources>
+    <string name="kinopub_api_url" translatable="false">https://api.srvkp.com/v1/</string>
+    <string name="kinopub_poster_url" translatable="false">https://m.staticpop.net/poster/item/</string>
+</resources>

@@ -77,16 +77,19 @@ final class TileFocus {
             }
             // In the dock, the last app is the row's end: the empty slots after it take no focus.
             int rowCount = position < columns ? Math.min(count, adapter.dockFilled()) : count;
+            // On past it, to the Continue watching arrow in those slots.
+            if (forward && position < columns && position == rowCount - 1
+                    && continueRow != null && continueRow.panel.focusable()) {
+                grid.playSoundEffect(keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                        ? SoundEffectConstants.NAVIGATION_LEFT : SoundEffectConstants.NAVIGATION_RIGHT);
+                continueRow.panel.focus();
+                return true;
+            }
             return GridNavigation.atHorizontalEdge(position, rowCount, columns,
                     rtl, keyCode == KeyEvent.KEYCODE_DPAD_LEFT);
         }
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-            if (position < columns) {
-                if (continueRow == null || !continueRow.focusable()) return false;   // dock row: on to the top bar
-                grid.playSoundEffect(SoundEffectConstants.NAVIGATION_UP);
-                continueRow.focus();
-                return true;
-            }
+            if (position < columns) return false;   // dock row: on to the top bar
             target = position - columns;
         } else {
             int lastRowStart = ((count - 1) / columns) * columns;
@@ -110,19 +113,19 @@ final class TileFocus {
         focusTile(Math.min(lastRow + lastFocused % columns, adapter.appCount() - 1));
     }
 
-    /** The dock tile in the column focus last had. */
+    /** Down from the top bar: back to the dock tile Up came from, not wherever the focus finder lands. */
     void focusDock() {
         focusTile(lastFocused % columns);
     }
 
-    /** Down from the top bar: the Continue watching row when it can take focus, else the dock. */
-    void focusBelowTopBar() {
-        if (continueRow != null && continueRow.focusable()) {
-            continueRow.focus();
-            return;
-        }
-        // Back to the dock tile Up came from, not wherever the focus finder lands.
-        focusDock();
+    /** Left from the Continue watching arrow: the last dock app. */
+    void focusLastDockApp() {
+        focusTile(Math.min(adapter.appCount(), adapter.dockFilled()) - 1);
+    }
+
+    /** Down from the Continue watching panel: the grid row under the dock, below the panel's first slot. */
+    void focusBelowPanel() {
+        focusTile(columns + Math.min(adapter.dockFilled(), columns - 1));
     }
 
     boolean libraryPending() {

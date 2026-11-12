@@ -22,6 +22,11 @@ public final class Net {
         return request("GET", url, null, null, null);
     }
 
+    /** GET with request headers, such as a bearer token. */
+    public static String get(String url, Map<String, String> headers) throws IOException {
+        return request("GET", url, null, null, headers);
+    }
+
     /** POST with a body; contentType null skips the header. Headers may be null. */
     public static String post(String url, String contentType, String body, Map<String, String> headers) throws IOException {
         return request("POST", url, contentType, body, headers);

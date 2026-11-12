@@ -1,10 +1,9 @@
 {
   "dock_apps": [
     "org.smarttube.beta",
-    "com.stremio.one",
-    "com.kinopub",
-    "com.spotify.tv.android"
+    "org.xbmc.kodi"
   ],
+  "fill_dock": false,
   "network_name": false,
   "weather_location": "34.7030,33.0502",
   "daily_wallpaper": true,

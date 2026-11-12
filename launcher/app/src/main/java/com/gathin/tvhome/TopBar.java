@@ -87,7 +87,7 @@ final class TopBar {
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
                 // Moved by hand, so the click the focus finder would make comes from here.
                 v.playSoundEffect(SoundEffectConstants.NAVIGATION_DOWN);
-                focus.focusBelowTopBar();
+                focus.focusDock();
                 return true;
             }
             int firstButton = firstPill().getId();

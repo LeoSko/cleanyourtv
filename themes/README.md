@@ -27,7 +27,7 @@ is ignored, and a file that doesn't parse is ignored as a whole, so a theme can 
 | Key | Type | Meaning |
 |---|---|---|
 | `dock_apps` | list of package names | The dock row, in order; missing apps are skipped |
-| `fill_dock` | bool | Fill the dock slots `dock_apps` leaves free with the first grid apps (true by default); false leaves them empty |
+| `fill_dock` | bool | Fill the dock slots `dock_apps` leaves free with the first grid apps; false (the default) leaves them empty, for the Continue watching panel |
 | `hidden_apps` | list of package names | Never shown as tiles |
 | `live_tv_package`, `live_tv_action` | string | The Live TV app and, if it has no leanback entry, the action to start it with |
 | `source_panel_service`, `source_panel_action` | string | The TV's own source panel, for sets with no TvInputManager |
@@ -58,7 +58,7 @@ is ignored, and a file that doesn't parse is ignored as a whole, so a theme can 
 | `weather_api` | URL | Open-Meteo's forecast endpoint (`https://api.open-meteo.com/v1/forecast`), for example a self-hosted Open-Meteo |
 | `daily_wallpaper` | bool | Bing's picture of the day (UHD source) behind Home, checked hourly |
 | `sky_facing` | 0 to 359 | Compass direction a viewer of the screen looks (180, south, by default); the live sky wallpaper ([docs/live-sky.md](../docs/live-sky.md)) places the sun, the moon and the stars by it |
-| `youtube_history` | bool | Continue watching row from the YouTube account history; a tile opens the video in SmartTube at its resume point |
+| `youtube_history` | bool | Continue watching panel in the dock slots after the last dock app (Right opens it): the YouTube history (SmartTube) and, with Kodi installed, Kodi's library, kino.pub and Stremio (Jacktook) in-progress items, read over Kodi's local JSON-RPC port 9090; a card opens in its app at its resume point |
 | `inputs_button`, `network_button` | bool | Show the Inputs and network pills (`true`); both screens stay reachable from Settings |
 | `settings_label` | bool | The word next to the Settings cog (`true`); `false` leaves the cog alone |
 | `app_labels` | list of strings | Tile names in place of the apps' own, as `"org.smarttube.beta:YouTube"`; a `banners/<package>.png` in the theme folder replaces that app's banner |

@@ -116,8 +116,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         glass = new GlassHighlight(glassView, root, grid, adapter, cfg, density);
         createParts(cfg, glassView);
         if (dailyWallpaper != null) {
-            // ContinueRow puts its block just under the glass.
-            View continueBlock = continueRow != null ? root.getChildAt(root.indexOfChild(glassView) - 1) : null;
+            View continueBlock = continueRow != null ? continueRow.panel.view() : null;
             ambient = new Ambient(this, dailyWallpaper.shade, continueBlock, density);
         }
 
@@ -140,13 +139,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     /** The Continue watching row, focus, reorder mode, the top bar, its dropdowns and the Settings menu. */
     private void createParts(Config cfg, GlassView glassView) {
         if (cfg.youtubeHistory) {
-            continueRow = new ContinueRow(this, root, 150, 56, new ContinueRow.Exits() {
+            continueRow = new ContinueRow(this, root, new ContinueRow.Exits() {
                 @Override public void up() {
                     topBar.firstPill().requestFocus();
                 }
 
                 @Override public void down() {
-                    focus.focusDock();
+                    focus.focusBelowPanel();
+                }
+
+                @Override public void back() {
+                    focus.focusLastDockApp();
                 }
 
                 @Override public void focused() {
@@ -382,16 +385,34 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         focus.remember(position, adapter.keyAt(position));
         Rect r = glass.moveTo(card);
         View item = (View) card.getParent();
-        if (continueRow != null) continueRow.setAside(!dockRow || position >= COLUMNS);
+        if (continueRow != null) continueRow.panel.setAside(!dockRow || position >= COLUMNS);
         if (dockRow && position < COLUMNS) {
             // Dock: park it at the bottom of the screen and show the top shelf for this app.
-            shelf.show(position, r.top - layout.parkDock(grid, item));
+            int dy = layout.parkDock(grid, item);
+            shelf.show(position, r.top - dy);
+            if (continueRow != null) placeContinue(position, card, dy);
         } else {
             // A plain grid (dock_row false) has no dock to carry the glow, so it follows every tile there.
             if (dockRow) shelf.hide();
             else shelf.glowOnly(position);
             layout.showWithGlass(grid, item);
         }
+    }
+
+    /**
+     * The Continue watching panel goes in the dock slots after the last dock app, its cards the size of the
+     * dock tiles; dy is how far the dock is still to scroll to its parked place.
+     */
+    private void placeContinue(int position, View card, int dy) {
+        RecyclerView.ViewHolder first = grid.findViewHolderForAdapterPosition(0);
+        RecyclerView.ViewHolder second = grid.findViewHolderForAdapterPosition(1);
+        if (first == null || second == null) return;
+        int pitch = second.itemView.getLeft() - first.itemView.getLeft();
+        if (pitch <= 0) return;   // a mirrored grid (rtl_app_grid) has no room on the right
+        Rect tile = new Rect(0, 0, card.getWidth(), card.getHeight());
+        root.offsetDescendantRectToMyCoords(card, tile);
+        int apps = Math.min(adapter.appCount(), adapter.dockFilled());
+        continueRow.place(tile.left + (apps - position) * pitch, tile.top - dy, card.getWidth(), card.getHeight(), pitch);
     }
 
     @Override public boolean onTileVerticalKey(int position, int keyCode) {
