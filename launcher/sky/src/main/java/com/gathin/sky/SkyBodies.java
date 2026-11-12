@@ -74,7 +74,7 @@ final class SkyBodies {
             float alpha = visibility(limit, planets[i].magnitude) * through;
             if (alpha <= 0 || !p.shows(at, 0)) continue;
             paint.setShader(null);
-            paint.setColor(withAlpha(PLANET_COLORS[i], alpha));
+            paint.setColor(SkyModel.withAlpha(PLANET_COLORS[i], alpha));
             canvas.drawCircle(p.x(at.az), p.y(at.alt), pointRadius(planets[i].magnitude) * u, paint);
         }
     }
@@ -86,11 +86,11 @@ final class SkyBodies {
         if (x < -glow || x > p.width + glow || y > p.height + glow) return;
         // Warmer and redder as it nears the horizon.
         int color = SkyModel.lerpColor(0xFFFF8A3C, 0xFFFFF2C8, (float) Math.max(0, Math.min(1, sun.alt / 12)));
-        paint.setShader(new RadialGradient(x, y, glow, new int[]{withAlpha(color, 0.75f * through),
-                withAlpha(color, 0.25f * through), color & 0x00FFFFFF}, new float[]{0, 0.25f, 1}, Shader.TileMode.CLAMP));
+        paint.setShader(new RadialGradient(x, y, glow, new int[]{SkyModel.withAlpha(color, 0.75f * through),
+                SkyModel.withAlpha(color, 0.25f * through), color & 0x00FFFFFF}, new float[]{0, 0.25f, 1}, Shader.TileMode.CLAMP));
         canvas.drawCircle(x, y, glow, paint);
         paint.setShader(null);
-        paint.setColor(withAlpha(SkyModel.lerpColor(color, 0xFFFFFFFF, 0.6f), through));
+        paint.setColor(SkyModel.withAlpha(SkyModel.lerpColor(color, 0xFFFFFFFF, 0.6f), through));
         canvas.drawCircle(x, y, 11 * u, paint);
     }
 
@@ -105,16 +105,16 @@ final class SkyBodies {
         float x = p.x(moon.az);
         float y = p.y(moon.alt);
         double lit = Ephemeris.illumination(moonEq, sunEq);
-        paint.setShader(new RadialGradient(x, y, r * 5, withAlpha(0xFFDDE4F0, (float) (0.35 * lit * alpha)),
+        paint.setShader(new RadialGradient(x, y, r * 5, SkyModel.withAlpha(0xFFDDE4F0, (float) (0.35 * lit * alpha)),
                 0x00DDE4F0, Shader.TileMode.CLAMP));
         canvas.drawCircle(x, y, r * 5, paint);
         paint.setShader(null);
-        paint.setColor(withAlpha(0xFF3A4050, 0.5f * alpha));   // earthshine on the dark side
+        paint.setColor(SkyModel.withAlpha(0xFF3A4050, 0.5f * alpha));   // earthshine on the dark side
         canvas.drawCircle(x, y, r, paint);
         canvas.save();
         canvas.translate(x, y);
         canvas.rotate((float) Math.toDegrees(Ephemeris.brightLimbOnScreen(moonEq, sunEq, jd, lat, lon)));
-        paint.setColor(withAlpha(0xFFF4F1E6, alpha));
+        paint.setColor(SkyModel.withAlpha(0xFFF4F1E6, alpha));
         canvas.drawPath(litPart(r, (float) lit), paint);
         canvas.restore();
     }
@@ -157,7 +157,7 @@ final class SkyBodies {
             out.x[n] = x;
             out.y[n] = y;
             out.radius[n] = pointRadius(catalog.magnitude[i]) * u * 0.8f;
-            out.color[n] = withAlpha(StarCatalog.tint(catalog.colorIndex[i]), alpha);
+            out.color[n] = SkyModel.withAlpha(StarCatalog.tint(catalog.colorIndex[i]), alpha);
             out.phase[n] = (i * 0.618034f) % 1f;
         }
     }
@@ -170,10 +170,5 @@ final class SkyBodies {
     /** 1080p pixels: Sirius about 3, a magnitude 4 star under 1. */
     private static float pointRadius(double magnitude) {
         return (float) Math.max(0.7, 2.4 - 0.4 * magnitude);
-    }
-
-    private static int withAlpha(int color, float alpha) {
-        int a = Math.round(Math.max(0, Math.min(1, alpha)) * 255);
-        return (a << 24) | (color & 0x00FFFFFF);
     }
 }

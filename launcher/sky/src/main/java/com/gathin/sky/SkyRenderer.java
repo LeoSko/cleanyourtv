@@ -90,21 +90,19 @@ public final class SkyRenderer {
         SkyBodies.Stars list = new SkyBodies.Stars(catalog.size());
         SkyFrame frame = working;
         Bitmap picture = frame == null ? null : frame.compose(r.millis, lat, lon, fx, list);
-        double jd = Ephemeris.julianDay(r.millis);
-        double sunAlt = Ephemeris.horizontal(Ephemeris.sun(jd), jd, lat, lon).alt;
         SkyFrame retired = old;
-        main.post(() -> handOver(frame, picture, list, fx, sunAlt, retired));
+        main.post(() -> handOver(frame, picture, list, fx, retired));
     }
 
     /** Main thread: the finished frame goes on screen, the frame it replaces is freed. */
     private void handOver(SkyFrame frame, Bitmap picture, SkyBodies.Stars list, SkyModel.Effects fx,
-                          double sunAlt, SkyFrame retired) {
+                          SkyFrame retired) {
         busy = false;
         if (picture != null) {
             shownFrame = frame;
             shown = picture;
             stars = list;
-            weather.set(fx, sunAlt, frame);
+            weather.set(fx, frame);
         }
         if (retired != null) {
             if (retired == shownFrame) shownFrame = null;

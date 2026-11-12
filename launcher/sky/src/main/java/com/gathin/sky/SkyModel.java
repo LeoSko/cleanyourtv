@@ -182,4 +182,10 @@ public final class SkyModel {
         int b = Math.round((from & 0xFF) + ((to & 0xFF) - (from & 0xFF)) * f);
         return (a << 24) | (r << 16) | (g << 8) | b;
     }
+
+    /** {@code color} with its alpha replaced by {@code alpha}, 0 to 1. */
+    static int withAlpha(int color, float alpha) {
+        int a = Math.round(Math.max(0, Math.min(1, alpha)) * 255);
+        return (a << 24) | (color & 0x00FFFFFF);
+    }
 }

@@ -3,15 +3,15 @@ package com.gathin.sky;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.PorterDuff;
-import android.graphics.PorterDuffXfermode;
+import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Shader;
 
 /**
  * The static part of the live sky, composed once a minute on a worker thread (docs/live-sky.md, cost):
- * the two pack pictures of the blend, the overcast dimming, and the sun, the moon and the planets masked
- * by the sky. It also lists the minute's stars for the renderer's twinkle.
+ * the two pack pictures of the blend with the twilight's colour grade on the land, the overcast
+ * dimming, and the horizon glow, the sun, the moon and the planets masked by the sky. It also lists the minute's stars for the renderer's twinkle.
  *
  * Memory stays small on the projector: two frame buffers (one on screen, one being composed), at most one
  * pack picture decoded at a time on top of them, the masks at the pack's 960x540, and a half-size layer
@@ -27,6 +27,9 @@ final class SkyFrame {
     final SkyMask sky;
     /** The inverted depth map: the fog is densest far away. */
     final SkyMask fog;
+    /** The sun and the twilight glow of the last composed minute; WeatherLayer colours the clouds by them. */
+    Ephemeris.Horizontal sun;
+    Twilight.Glow glow = Twilight.NONE;
 
     private final SkyBodies bodies;
     private final Bitmap[] buffers = new Bitmap[2];
@@ -34,7 +37,7 @@ final class SkyFrame {
     private final Bitmap overlay;
     private final RectF full;
     private final Paint filter = new Paint(Paint.FILTER_BITMAP_FLAG);
-    private final Paint maskIn = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private SkyFrame(SkyPack pack, int width, int height, float[] crop, SkyMask sky, SkyMask fog,
                      SkyBodies bodies, double facing) {
@@ -48,7 +51,6 @@ final class SkyFrame {
         projection = SkyModel.projection(width, height, crop, pack.horizon, facing);
         overlay = Bitmap.createBitmap(Math.max(1, width / 2), Math.max(1, height / 2), Bitmap.Config.ARGB_8888);
         full = new RectF(0, 0, width, height);
-        maskIn.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
     }
 
     /** The frame of {@code pack} for a surface; null when its masks do not decode. */
@@ -70,13 +72,15 @@ final class SkyFrame {
      */
     Bitmap compose(long millis, double lat, double lon, SkyModel.Effects fx, SkyBodies.Stars stars) {
         double jd = Ephemeris.julianDay(millis);
-        Ephemeris.Horizontal sun = Ephemeris.horizontal(Ephemeris.sun(jd), jd, lat, lon);
+        sun = Ephemeris.horizontal(Ephemeris.sun(jd), jd, lat, lon);
+        glow = Twilight.at(sun.alt, fx);
         SkyModel.Blend blend = SkyModel.blend(sun.alt, sun.az < 180);
         if (buffers[back] == null) buffers[back] = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         Bitmap frame = buffers[back];
         Canvas canvas = new Canvas(frame);
         if (!drawPicture(canvas, blend.from, 255)) return null;
         if (blend.t > 0.01f && !drawPicture(canvas, blend.to, Math.round(blend.t * 255))) return null;
+        drawGrade(canvas);
         float dim = fx.overcast ? 0.3f : fx.clouds * 0.15f;
         if (dim > 0) canvas.drawColor(Math.round(dim * 255) << 24);
         drawBodies(canvas, jd, lat, lon, fx);
@@ -103,9 +107,51 @@ final class SkyFrame {
         overlay.eraseColor(0);
         Canvas layer = new Canvas(overlay);
         layer.scale(overlay.getWidth() / (float) width, overlay.getHeight() / (float) height);
+        drawGlow(layer);
         bodies.draw(layer, projection, jd, lat, lon, fx);
-        sky.draw(layer, full, maskIn);
+        sky.keep(layer, full);
         frame.drawBitmap(overlay, null, full, filter);
+    }
+
+    /** The land takes a light tint of the glow: between two pack anchors the picture still moves each minute. */
+    private void drawGrade(Canvas canvas) {
+        float grade = Twilight.grade(glow);
+        if (grade <= 0.005f) return;
+        int saved = canvas.saveLayer(0, 0, width, height, null);
+        canvas.drawColor(SkyModel.withAlpha(glow.color, grade));
+        sky.remove(canvas, full);
+        canvas.restoreToCount(saved);
+    }
+
+    /**
+     * The horizon glow, an ellipse on the horizon row centred on the sun's x (also when that x is off the
+     * surface), and after sunset or before sunrise the Belt of Venus over the earth's shadow on the far side.
+     */
+    private void drawGlow(Canvas layer) {
+        if (glow.strength <= 0) return;
+        float s = projection.scale;
+        float y = projection.horizonY;
+        float x = projection.x(sun.az);
+        ellipse(layer, new RectF(x - 80 * s, y - 24 * s, x + 80 * s, y + 24 * s), glow.color, glow.strength * 0.85f);
+        if (glow.belt <= 0) return;
+        float far = projection.x(sun.az + 180);
+        ellipse(layer, new RectF(far - 100 * s, y - 6 * s, far + 100 * s, y + 6 * s), Twilight.SHADOW, glow.belt * 0.5f);
+        float belt = y - 9 * s;
+        ellipse(layer, new RectF(far - 110 * s, belt - 8 * s, far + 110 * s, belt + 8 * s), Twilight.BELT,
+                glow.belt * 0.4f);
+    }
+
+    /** A soft elliptical radial gradient filling {@code oval}: {@code alpha} at the centre, nothing at the rim. */
+    private void ellipse(Canvas canvas, RectF oval, int color, float alpha) {
+        float rx = oval.width() / 2;
+        canvas.save();
+        canvas.translate(oval.centerX(), oval.centerY());
+        canvas.scale(1, oval.height() / oval.width());
+        glowPaint.setShader(new RadialGradient(0, 0, rx, new int[]{SkyModel.withAlpha(color, alpha),
+                SkyModel.withAlpha(color, alpha * 0.35f), color & 0x00FFFFFF}, new float[]{0, 0.45f, 1},
+                Shader.TileMode.CLAMP));
+        canvas.drawCircle(0, 0, rx, glowPaint);
+        canvas.restore();
     }
 
     void recycle() {

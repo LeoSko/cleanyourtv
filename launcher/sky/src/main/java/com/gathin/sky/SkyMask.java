@@ -4,6 +4,8 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
 import android.graphics.RectF;
 
@@ -19,6 +21,9 @@ import java.nio.ByteBuffer;
  * soft edges. The crop maps it onto any surface the same way as the pictures.
  */
 final class SkyMask {
+    private static final Paint KEEP = mode(PorterDuff.Mode.DST_IN);
+    private static final Paint REMOVE = mode(PorterDuff.Mode.DST_OUT);
+
     final Bitmap bitmap;
     private final byte[] values;
     private final int width;
@@ -73,6 +78,22 @@ final class SkyMask {
     /** Stretches the map over {@code dst}; with an Xfermode in {@code paint} it masks what is under it. */
     void draw(Canvas canvas, RectF dst, Paint paint) {
         canvas.drawBitmap(bitmap, source, dst, paint);
+    }
+
+    /** Keeps what is under the white of the map, clears the rest (DST_IN). */
+    void keep(Canvas canvas, RectF dst) {
+        draw(canvas, dst, KEEP);
+    }
+
+    /** Clears what is under the white of the map, keeps the rest (DST_OUT). */
+    void remove(Canvas canvas, RectF dst) {
+        draw(canvas, dst, REMOVE);
+    }
+
+    private static Paint mode(PorterDuff.Mode mode) {
+        Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
+        paint.setXfermode(new PorterDuffXfermode(mode));
+        return paint;
     }
 
     void recycle() {

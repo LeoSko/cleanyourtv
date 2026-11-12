@@ -29,26 +29,26 @@ final class WeatherLayer {
     private final float[] speed = new float[MAX_PARTICLES];
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint bitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
-    private final Paint maskIn = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final RectF dst = new RectF();
     private Bitmap cloudTexture;
     private SkyModel.Effects fx = SkyModel.CALM;
     private int cloudColor;
+    /** The clouds' underside lit near the sun's x in the twilight; null when there is no glow to catch. */
+    private Paint cloudGlow;
     private long lastFrame;
     private float cloudOffset;
     private long nextFlash;
     private long flashStart = -1;
 
-    WeatherLayer() {
-        maskIn.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
-    }
 
-    /** New weather or a new minute: particle counts, and cloud colour by daylight. */
-    void set(SkyModel.Effects effects, double sunAlt, SkyFrame frame) {
+    /** New weather or a new minute: particle counts, and cloud colour by daylight and the twilight glow. */
+    void set(SkyModel.Effects effects, SkyFrame frame) {
         boolean recount = effects.rainDrops != fx.rainDrops || effects.snowFlakes != fx.snowFlakes;
         fx = effects;
-        float day = (float) Math.max(0, Math.min(1, (sunAlt + 8) / 14));
-        cloudColor = SkyModel.lerpColor(0xFF262C3A, 0xFFEEF0F4, day);
+        float day = (float) Math.max(0, Math.min(1, (frame.sun.alt + 8) / 14));
+        Twilight.Glow glow = frame.glow;
+        cloudColor = Twilight.cloudColor(SkyModel.lerpColor(0xFF262C3A, 0xFFEEF0F4, day), glow, fx.clouds);
+        cloudGlow = underside(frame, glow, fx.clouds);
         if (recount) {
             for (int i = 0; i < MAX_PARTICLES; i++) respawn(i, frame, random.nextFloat() * frame.height);
         }
@@ -90,9 +90,22 @@ final class WeatherLayer {
             canvas.drawBitmap(cloudTexture, null, dst, bitmapPaint);
         }
         bitmapPaint.setAlpha(255);
+        if (cloudGlow != null) canvas.drawRect(0, 0, frame.width, band, cloudGlow);
         dst.set(0, 0, frame.width, frame.height);
-        frame.sky.draw(canvas, dst, maskIn);
+        frame.sky.keep(canvas, dst);
         canvas.restoreToCount(saved);
+    }
+
+    /** A glow-coloured radial light on the clouds only (SRC_ATOP), centred on the sun's x at the horizon. */
+    private static Paint underside(SkyFrame frame, Twilight.Glow glow, float clouds) {
+        float alpha = glow.strength * Twilight.cloudCatch(clouds) * 0.6f;
+        if (alpha <= 0.01f) return null;
+        float x = frame.projection.x(frame.sun.az);
+        Paint paint = new Paint();
+        paint.setShader(new RadialGradient(x, frame.projection.horizonY, 70 * frame.projection.scale,
+                SkyModel.withAlpha(glow.color, alpha), glow.color & 0x00FFFFFF, Shader.TileMode.CLAMP));
+        paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP));
+        return paint;
     }
 
     private void drawRain(Canvas canvas, SkyFrame frame, float dt, float u) {
