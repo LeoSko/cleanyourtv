@@ -37,7 +37,7 @@ final class Bridge {
     }
 
     private static void loop(Context app, String base, String token) {
-        YouTube youtube = new YouTube(app.getSharedPreferences("youtube", Context.MODE_PRIVATE));
+        YouTube youtube = new YouTube(app);
         long version = versionCode(app);
         long backoff = 0;
         while (true) {

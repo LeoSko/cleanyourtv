@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The YouTube TV app's own OAuth client (the device flow at google.com/device), the same public values
+     SmartTube and every YouTube TV client ship, and the endpoints YouTube.java calls. Not user secrets. -->
+<resources>
+    <string name="youtube_client_id" translatable="false">861556708454-d6dlm3lh05idd8npek18k6be8ba3oc68.apps.googleusercontent.com</string>
+    <string name="youtube_client_secret" translatable="false">SboVhoG9s0rNafixCSGGKXAT</string>
+    <string name="youtube_scope" translatable="false">http://gdata.youtube.com https://www.googleapis.com/auth/youtube</string>
+    <string name="youtube_oauth_url" translatable="false">https://oauth2.googleapis.com/</string>
+    <string name="youtube_api_url" translatable="false">https://www.youtube.com/youtubei/v1/</string>
+    <string name="youtube_device_url" translatable="false">https://www.google.com/device</string>
+</resources>

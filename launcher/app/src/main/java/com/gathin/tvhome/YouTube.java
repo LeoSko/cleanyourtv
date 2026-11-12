@@ -29,11 +29,6 @@ import java.util.UUID;
  * Every network call blocks: call off the main thread.
  */
 final class YouTube {
-    private static final String CLIENT_ID = "861556708454-d6dlm3lh05idd8npek18k6be8ba3oc68.apps.googleusercontent.com";
-    private static final String CLIENT_SECRET = "SboVhoG9s0rNafixCSGGKXAT";
-    private static final String SCOPE = "http://gdata.youtube.com https://www.googleapis.com/auth/youtube";
-    private static final String OAUTH = "https://oauth2.googleapis.com/";
-    private static final String API = "https://www.youtube.com/youtubei/v1/";
     private static final String SMARTTUBE = "org.smarttube.beta";
     private static final String CLIENT_VERSION = "7.20250120.19.00";
     // Resume rules: Jellyfin's defaults (MinResumePct 5, MaxResumePct 90, MinResumeDurationSeconds 300), and
@@ -89,9 +84,22 @@ final class YouTube {
     }
 
     private final SharedPreferences store;
+    private final String clientId;
+    private final String clientSecret;
+    private final String scope;
+    private final String oauth;
+    private final String api;
+    private final String deviceUrl;
 
-    YouTube(SharedPreferences store) {
-        this.store = store;
+    /** The sign-in lives in the "youtube" preferences; the client and the endpoints in res/values/youtube.xml. */
+    YouTube(Context context) {
+        store = context.getSharedPreferences("youtube", Context.MODE_PRIVATE);
+        clientId = context.getString(R.string.youtube_client_id);
+        clientSecret = context.getString(R.string.youtube_client_secret);
+        scope = context.getString(R.string.youtube_scope);
+        oauth = context.getString(R.string.youtube_oauth_url);
+        api = context.getString(R.string.youtube_api_url);
+        deviceUrl = context.getString(R.string.youtube_device_url);
     }
 
     boolean signedIn() {
@@ -99,11 +107,11 @@ final class YouTube {
     }
 
     SignIn startSignIn() throws IOException, JSONException {
-        JSONObject r = new JSONObject(Net.post(OAUTH + "device/code", "application/x-www-form-urlencoded",
-                form("client_id", CLIENT_ID, "scope", SCOPE, "device_id", UUID.randomUUID().toString(),
+        JSONObject r = new JSONObject(Net.post(oauth + "device/code", "application/x-www-form-urlencoded",
+                form("client_id", clientId, "scope", scope, "device_id", UUID.randomUUID().toString(),
                         "device_model", "ytlr::"), null));
         if (!r.has("device_code")) throw new IOException("device/code: " + r);
-        String url = r.optString("verification_url", "https://www.google.com/device");
+        String url = r.optString("verification_url", deviceUrl);
         return new SignIn(r.getString("device_code"), r.getString("user_code"),
                 url.replaceFirst("^https?://(www\\.)?", ""),
                 System.currentTimeMillis() + r.optLong("expires_in", 1800) * 1000,
@@ -112,8 +120,8 @@ final class YouTube {
 
     /** True once the owner approved the code; false while it is still pending. */
     boolean finishSignIn(SignIn signIn) throws IOException, JSONException {
-        JSONObject r = new JSONObject(Net.post(OAUTH + "token", "application/x-www-form-urlencoded",
-                form("client_id", CLIENT_ID, "client_secret", CLIENT_SECRET, "code", signIn.deviceCode,
+        JSONObject r = new JSONObject(Net.post(oauth + "token", "application/x-www-form-urlencoded",
+                form("client_id", clientId, "client_secret", clientSecret, "code", signIn.deviceCode,
                         "grant_type", "http://oauth.net/grant_type/device/1.0"), null));
         if (!r.has("access_token")) {
             String error = r.optString("error");
@@ -180,7 +188,7 @@ final class YouTube {
         Map<String, String> headers = new HashMap<>();
         if (auth) headers.put("Authorization", "Bearer " + accessToken());
         headers.put("User-Agent", "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version");
-        return new JSONObject(Net.post(API + endpoint + "?prettyPrint=false", "application/json", body, headers));
+        return new JSONObject(Net.post(api + endpoint + "?prettyPrint=false", "application/json", body, headers));
     }
 
     static List<Video> parseHistory(JSONObject page, int limit, Set<String> hidden) {
@@ -231,8 +239,8 @@ final class YouTube {
 
     private String accessToken() throws IOException, JSONException {
         if (System.currentTimeMillis() < store.getLong("expires_at", 0)) return store.getString("access_token", "");
-        JSONObject r = new JSONObject(Net.post(OAUTH + "token", "application/x-www-form-urlencoded",
-                form("client_id", CLIENT_ID, "client_secret", CLIENT_SECRET,
+        JSONObject r = new JSONObject(Net.post(oauth + "token", "application/x-www-form-urlencoded",
+                form("client_id", clientId, "client_secret", clientSecret,
                         "refresh_token", store.getString("refresh_token", ""), "grant_type", "refresh_token"), null));
         if (!r.has("access_token")) {
             // Revoked or expired for good: forget it, so the row offers a new sign-in.
