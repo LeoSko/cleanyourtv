@@ -34,6 +34,10 @@ YIELD = (
 FULL = (3840, 2160)
 SCREEN = (1920, 1080)
 EDIT_MEGAPIXELS = 8.0
+# An edit that re-frames the scene ghosts in the blend; the night's own ECC sits near 0.55-0.6.
+MIN_ECC = 0.45
+TRIES = 3
+VARIANTS = ("day", *comfy.PROMPTS)
 
 
 def picture_id(urlbase: str) -> str:
@@ -90,12 +94,7 @@ def make(pid: str, url: str, server: comfy.Comfy) -> Path | None:
         if game_running():
             print(f"{pid}: a game runs, {name} waits", flush=True)
             return None
-        edited = np.asarray(
-            Image.open(
-                io.BytesIO(server.edit(uploaded, prompt, seed, EDIT_MEGAPIXELS))
-            ).convert("RGB")
-        )
-        aligned, score = layers.align(edited, day)
+        aligned, score = best_edit(server, uploaded, prompt, seed, day)
         print(f"{pid}: {name} aligned, ECC {score:.3f}", flush=True)
         save_jpg(pack, name, aligned)
     sky = layers.sky_mask(day_image)
@@ -107,6 +106,23 @@ def make(pid: str, url: str, server: comfy.Comfy) -> Path | None:
         json.dumps({"id": pid, "rev": rev, "horizon": round(layers.horizon(sky), 4)})
     )
     return pack
+
+
+def best_edit(server: comfy.Comfy, uploaded: str, prompt: str, seed: int, day: np.ndarray):
+    """The edit that keeps the framing best: up to TRIES seeds, stopping at the first with ECC >= MIN_ECC."""
+    best = None
+    for attempt in range(TRIES):
+        edited = np.asarray(
+            Image.open(
+                io.BytesIO(server.edit(uploaded, prompt, seed + 10 * attempt, EDIT_MEGAPIXELS))
+            ).convert("RGB")
+        )
+        aligned, score = layers.align(edited, day)
+        if best is None or score > best[1]:
+            best = (aligned, score)
+        if score >= MIN_ECC:
+            break
+    return best
 
 
 def upload(pack: Path, newest_first: list[str]):
@@ -158,7 +174,8 @@ def main():
     todo = {
         pid: url
         for pid, url in todo.items()
-        if not (WORK / pid / "scene.json").is_file() or args.only
+        if args.only or not all((WORK / pid / f"{v}.jpg").is_file() for v in VARIANTS)
+        or not (WORK / pid / "scene.json").is_file()
     }
     if not todo or game_running():
         return
