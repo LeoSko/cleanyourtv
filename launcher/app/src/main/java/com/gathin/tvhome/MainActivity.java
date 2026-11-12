@@ -780,7 +780,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         return false;
     }
 
-    // ---- reorder ---------------------------------------------------------------------------------
+    // Reorder.
 
     /** Blue the glass turns while reorder mode is on. */
     private static final int REORDER_ACCENT = 0xFF6EC1FF;
@@ -1057,7 +1057,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // Home screen: Back goes nowhere.
     }
 
-    // ---- glass highlight -------------------------------------------------------------------------
+    // Glass highlight.
 
     @Override
     public void onLibraryRequested() {
@@ -1169,7 +1169,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         glass.setTranslationY(y);
     }
 
-    // ---- top shelf -------------------------------------------------------------------------------
+    // Top shelf.
 
     private void showHero(int position, float dockTopInRoot) {
         String label = adapter.labelAt(position);
@@ -1231,10 +1231,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     }
 
     /**
-     * The glow used to be a full-screen radial GradientDrawable. On Android 10 that drawable is
-     * drawn on the CPU, so fading it for half a second redrew 1920×1080 every frame and the
-     * highlight looked like it was running at a few frames per second. A small bitmap stretched
-     * over the screen is one texture. It is painted once in white and tinted with the app's colour,
+     * The glow is a small bitmap stretched over the screen: one texture. A full-screen radial
+     * GradientDrawable is drawn on the CPU on Android 10, and a half-second fade then redraws
+     * 1920×1080 every frame, at a few frames per second. It is painted once in white and tinted with the app's colour,
      * so changing apps neither repaints it on the CPU (about 11 ms) nor uploads it again.
      */
     private void setAmbient(int color) {
@@ -1333,7 +1332,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         else glass.setAlpha(0f);
     }
 
-    // ---- optional system stats (config.xml show_stats) --------------------------------------------
+    // Optional system stats (config.xml show_stats).
 
     /** Background reader. Started only while Home is resumed and show_stats is on. */
     private HandlerThread statsThread;
@@ -1512,7 +1511,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 : String.format(Locale.US, "%.1f GB", gb);
     }
 
-    // ---- navigation ------------------------------------------------------------------------------
+    // Navigation.
 
     @Override
     public boolean onTileVerticalKey(int position, int keyCode) {
@@ -1665,7 +1664,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         grid.smoothScrollToPosition(pos);
     }
 
-    // ---- top bar ---------------------------------------------------------------------------------
+    // Top bar.
 
     private void updateGreeting() {
         int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
@@ -1793,7 +1792,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         });
     }
 
-    // ---- festive skin ------------------------------------------------------------------------------
+    // Festive skin.
 
     /**
      * Swaps the pill icons for the festival's: a bell for Inputs that swings when focused, a diya for the
@@ -2097,7 +2096,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         rows.addView(row);
     }
 
-    // ---- launcher settings and module cards -------------------------------------------------------
+    // Launcher settings and module cards.
 
     /** Keep a normal Settings click for the TV; the launcher's choices live behind hold OK. */
     private void showSettingsMenu() {
