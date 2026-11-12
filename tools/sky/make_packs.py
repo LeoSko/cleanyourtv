@@ -11,6 +11,7 @@ import argparse
 import io
 import json
 import os
+import shlex
 import subprocess
 import sys
 import urllib.request
@@ -108,8 +109,12 @@ def make(pid: str, url: str, server: comfy.Comfy) -> Path | None:
     return pack
 
 
-def upload(pack: Path):
-    """Copies the pack into a temp directory on contabo, renames it into place and lists it in index.json."""
+def upload(pack: Path, newest_first: list[str]):
+    """Copies the pack into a temp directory on contabo, renames it into place and lists it in index.json.
+
+    index.json "order" lists the packs by Bing's days, newest first: the screens start a new day on order[0]
+    and Next walks the list (tg-intel dash_tv.sky_next).
+    """
     pid = pack.name
     files = [
         p
@@ -123,17 +128,19 @@ def upload(pack: Path):
     rev = json.loads((pack / "scene.json").read_text())["rev"]
     script = (
         "import json, os, shutil, sys\n"
-        "root, pid, rev = sys.argv[1], sys.argv[2], int(sys.argv[3])\n"
+        "root, pid, rev, bing = sys.argv[1], sys.argv[2], int(sys.argv[3]), json.loads(sys.argv[4])\n"
         "shutil.rmtree(f'{root}/{pid}', ignore_errors=True)\n"
         "os.rename(f'{root}/.{pid}.part', f'{root}/{pid}')\n"
         "path = f'{root}/index.json'\n"
         "index = json.load(open(path)) if os.path.exists(path) else {'packs': {}}\n"
         "index['packs'][pid] = rev\n"
+        "old = [p for p in index.get('order', []) if p not in bing]\n"
+        "index['order'] = [p for p in bing + old if p in index['packs']]\n"
         "open(path + '.tmp', 'w').write(json.dumps(index))\n"
         "os.replace(path + '.tmp', path)\n"
     )
     subprocess.run(
-        ["ssh", HOST, "python3", "-", REMOTE, pid, str(rev)],
+        ["ssh", HOST, "python3", "-", REMOTE, pid, str(rev), shlex.quote(json.dumps(newest_first))],
         input=script,
         text=True,
         check=True,
@@ -146,7 +153,8 @@ def main():
     ap.add_argument("--only", help="one picture id")
     ap.add_argument("--no-upload", action="store_true")
     args = ap.parse_args()
-    todo = {pid: url for pid, url in pictures().items() if args.only in (None, pid)}
+    bing = pictures()
+    todo = {pid: url for pid, url in bing.items() if args.only in (None, pid)}
     todo = {
         pid: url
         for pid, url in todo.items()
@@ -160,7 +168,7 @@ def main():
             if pack is None:
                 return
             if not args.no_upload:
-                upload(pack)
+                upload(pack, list(bing))
 
 
 if __name__ == "__main__":
