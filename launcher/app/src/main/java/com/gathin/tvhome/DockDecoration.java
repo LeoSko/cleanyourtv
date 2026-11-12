@@ -27,16 +27,24 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
     private final Paint band = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
+    private final int bandAlpha;
 
     /** opacity: the band's, 0 to 100 (config.xml / theme dock_opacity); below 100 the wallpaper shows through. */
     DockDecoration(int dockSize, float density, int opacity, float focusScale) {
         this.dockSize = dockSize;
         this.density = density;
         this.focusScale = focusScale;
-        band.setColor((Math.round(opacity * 2.55f) << 24) | 0x141416);
+        bandAlpha = Math.round(opacity * 2.55f);
+        band.setColor((bandAlpha << 24) | 0x141416);
         edge.setStyle(Paint.Style.STROKE);
         edge.setStrokeWidth(density);
         edge.setColor(0x1FFFFFFF);
+    }
+
+    /** The band and its edge at {@code f} of their opacity, 0 to 1: Ambient lets the live sky through. */
+    void setFade(float f) {
+        band.setAlpha(Math.round(bandAlpha * f));
+        edge.setAlpha(Math.round(0x1F * f));
     }
 
     @Override

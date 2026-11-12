@@ -58,6 +58,15 @@ public class GlassView extends View {
         invalidate();
     }
 
+    /** The frosted fill and the sheen at {@code opacity}, 0 to 1; the rim and the glow stay. Ambient fades them. */
+    void setSlab(float opacity) {
+        int a = Math.round(opacity * 255);
+        if (fill.getAlpha() == a) return;
+        fill.setAlpha(a);
+        specular.setAlpha(a);
+        invalidate();
+    }
+
     void setRadius(float px) {
         radius = px;
         invalidate();

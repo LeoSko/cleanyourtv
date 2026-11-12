@@ -9,6 +9,7 @@ import android.util.Log;
 import android.view.ViewGroup;
 
 import com.gathin.sky.SkyController;
+import com.gathin.sky.SkyLight;
 
 import java.io.File;
 import java.time.LocalDateTime;
@@ -34,7 +35,7 @@ final class LiveSky {
     private final LiveSkyView view;
     /** The picture, the pack, the weather and the frames; DailyWallpaper tells it which picture shows. */
     final SkyController controller;
-    private final Consumer<Boolean> onLive;
+    private final Consumer<SkyLight> onLight;
     private final BroadcastReceiver debug = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -48,9 +49,9 @@ final class LiveSky {
     private int debugClouds = -1;
 
     private LiveSky(Context context, ViewGroup parent, int index, Config cfg, int width, int height,
-                    Consumer<Boolean> onLive) {
+                    Consumer<SkyLight> onLight) {
         app = context.getApplicationContext();
-        this.onLive = onLive;
+        this.onLight = onLight;
         view = new LiveSkyView(context);
         view.setVisibility(ViewGroup.GONE);
         controller = SkyController.create(app, new File(app.getFilesDir(), "sky"), cfg.weatherApi,
@@ -65,12 +66,13 @@ final class LiveSky {
 
     /**
      * Adds the sky view, sized {@code width} x {@code height}, to {@code parent} at {@code index};
-     * {@code onLive} hears when it covers the plain picture and when it stops. Null without a usable
+     * {@code onLight} hears the light of every frame that covers the plain picture, and null when the
+     * live sky stops covering it. Null without a usable
      * weather_location or star asset.
      */
     static LiveSky create(Context context, ViewGroup parent, int index, Config cfg, int width, int height,
-                          Consumer<Boolean> onLive) {
-        LiveSky sky = new LiveSky(context, parent, index, cfg, width, height, onLive);
+                          Consumer<SkyLight> onLight) {
+        LiveSky sky = new LiveSky(context, parent, index, cfg, width, height, onLight);
         return sky.controller != null ? sky : null;
     }
 
@@ -103,10 +105,11 @@ final class LiveSky {
 
     private void frameReady(boolean on) {
         view.invalidate();
-        if (on == live) return;
-        live = on;
-        view.setVisibility(on ? ViewGroup.VISIBLE : ViewGroup.GONE);
-        onLive.accept(on);
+        if (on != live) {
+            live = on;
+            view.setVisibility(on ? ViewGroup.VISIBLE : ViewGroup.GONE);
+        }
+        onLight.accept(on ? controller.renderer().light() : null);
     }
 
     private void applyDebug(Intent intent) {

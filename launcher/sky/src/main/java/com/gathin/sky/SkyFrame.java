@@ -32,6 +32,8 @@ final class SkyFrame {
     Twilight.Glow glow = Twilight.NONE;
     /** The pack pictures of the last composed minute. */
     SkyModel.Blend blend;
+    /** The same minute as the interface sees it; SkyRenderer hands it to the host. */
+    SkyLight light;
 
     private final SkyBodies bodies;
     private final Bitmap[] buffers = new Bitmap[2];
@@ -87,6 +89,7 @@ final class SkyFrame {
         if (dim > 0) canvas.drawColor(Math.round(dim * 255) << 24);
         drawBodies(canvas, jd, lat, lon, fx);
         bodies.stars(stars, projection, jd, lat, lon, sun.alt, fx, sky);
+        light = SkyLight.measure(frame, sun.alt, glow);
         back = 1 - back;
         return frame;
     }

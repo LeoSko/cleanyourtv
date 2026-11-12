@@ -33,6 +33,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private FrameLayout root;
     private WallpaperPlayer wallpaperPlayer;
     private DailyWallpaper dailyWallpaper;
+    /** Home's UI under the live sky; null without the daily wallpaper. */
+    private Ambient ambient;
     /** Optional time-of-day backdrop (config.xml, sky_intensity); 0 keeps it hidden. */
     private SkyView sky;
     private GlassHighlight glass;
@@ -93,7 +95,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         root = findViewById(R.id.root);
         root.setBackgroundColor(cfg.backgroundColor);
         wallpaperPlayer = new WallpaperPlayer(this, root, cfg);
-        if (cfg.dailyWallpaper) dailyWallpaper = new DailyWallpaper(this, root, cfg);
+        if (cfg.dailyWallpaper) {
+            // The first live sky frame comes from a worker, after onCreate has made the ambient.
+            dailyWallpaper = new DailyWallpaper(this, root, cfg, light -> {
+                if (ambient != null) ambient.show(light);
+            });
+        }
         sky = findViewById(R.id.sky);
         sky.setIntensity(cfg.skyIntensity);
         skin = new FestiveSkin(this, root, cfg, density);
@@ -108,6 +115,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         shelf = new TopShelf(this, adapter, cfg, density);
         glass = new GlassHighlight(glassView, root, grid, adapter, cfg, density);
         createParts(cfg, glassView);
+        if (dailyWallpaper != null) {
+            // ContinueRow puts its block just under the glass.
+            View continueBlock = continueRow != null ? root.getChildAt(root.indexOfChild(glassView) - 1) : null;
+            ambient = new Ambient(this, dailyWallpaper.shade, continueBlock, density);
+        }
 
         // Hide the glass when focus leaves the tiles.
         getWindow().getDecorView().getViewTreeObserver().addOnGlobalFocusChangeListener((oldF, newF) -> {

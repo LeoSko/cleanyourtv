@@ -15,12 +15,14 @@ import android.widget.ImageView;
 
 import com.gathin.sky.Bing;
 import com.gathin.sky.Bitmaps;
+import com.gathin.sky.SkyLight;
 
 import org.json.JSONObject;
 
 import java.io.File;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
 /**
  * Bing's picture of the day behind Home (config.xml daily_wallpaper). The UHD source (3840x2160) is
@@ -33,6 +35,10 @@ final class DailyWallpaper {
     private static final long CHECK_MS = 60 * 60_000L;
 
     private final ImageView image;
+    /** Darker at the top and the bottom for the text and the dock; Ambient retunes it under the live sky. */
+    final View shade;
+    private final Consumer<SkyLight> ambient;
+    private boolean live;
     /** Null without a weather_location: the live sky needs the place. */
     private final LiveSky sky;
     private final File file;
@@ -44,7 +50,12 @@ final class DailyWallpaper {
     private long lastCheck;
     private boolean checking;
 
-    DailyWallpaper(Context context, FrameLayout root, Config cfg) {
+    /**
+     * {@code ambient} hears the live sky's light each minute while it covers the picture, and null when it
+     * stops (Home's UI follows it, see Ambient).
+     */
+    DailyWallpaper(Context context, FrameLayout root, Config cfg, Consumer<SkyLight> ambient) {
+        this.ambient = ambient;
         file = file(context);
         preferences = context.getSharedPreferences("daily_wallpaper", Context.MODE_PRIVATE);
         DisplayMetrics metrics = context.getResources().getDisplayMetrics();
@@ -53,9 +64,9 @@ final class DailyWallpaper {
         image = fullScreenImage(context);
         root.addView(image, 0, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        sky = cfg.weatherLocation.isEmpty() ? null : LiveSky.create(context, root, 1, cfg, width, height, this::onLive);
+        sky = cfg.weatherLocation.isEmpty() ? null : LiveSky.create(context, root, 1, cfg, width, height, this::onLight);
         // Darker at the top (clock, weather, pills) and the bottom (dock); the middle keeps the picture.
-        View shade = new View(context);
+        shade = new View(context);
         shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{0xB3000000, 0x4D000000, 0x4D000000, 0xC0000000}));
         shade.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -164,8 +175,15 @@ final class DailyWallpaper {
         if (sky != null) sky.controller.picture(Bing.id(preferences.getString("urlbase", "")));
     }
 
+    /** A live sky frame ({@code light}) or none (null); Home's UI follows the light. */
+    private void onLight(SkyLight light) {
+        ambient.accept(light);
+        if ((light != null) != live) setLive(light != null);
+    }
+
     /** The live sky covers the picture (drop it from memory) or went away (decode it again). */
-    private void onLive(boolean live) {
+    private void setLive(boolean on) {
+        live = on;
         image.setVisibility(live ? View.GONE : View.VISIBLE);
         if (live) {
             image.setImageDrawable(null);

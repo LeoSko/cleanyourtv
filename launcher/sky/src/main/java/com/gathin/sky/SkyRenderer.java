@@ -136,6 +136,11 @@ public final class SkyRenderer {
         weather.draw(canvas, shownFrame, uptime);
     }
 
+    /** The light of the frame on screen, or null before the first one. */
+    public SkyLight light() {
+        return ready() ? shownFrame.light : null;
+    }
+
     /** Milliseconds until the next frame should be drawn; 0 when the picture stands still. */
     public long frameDelay() {
         return ready() ? weather.frameDelay(stars.count > 0) : 0;
