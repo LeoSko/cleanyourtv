@@ -34,9 +34,10 @@ PROMPTS = {
     "blue": "Edit <Picture 1>. The same photograph at blue hour, twenty minutes after sunset. Deep blue sky"
     " with a faint warm glow at the horizon, cool blue shading, and street lights and windows that just"
     " came on, where the scene has them." + KEEP,
-    "night": "Edit <Picture 1>. The same photograph late at night. Dark navy sky, cool dim shading, and"
-    " warm lit windows, street lights and lamps where the scene has them. Unlit nature stays dark."
-    + KEEP,
+    "night": "Edit <Picture 1>. The same photograph late at night under a clear starless sky. Dark navy"
+    " sky, and the land in cool, desaturated blue-grey moonlight: rocks, plants and ground lose their"
+    " daytime colour and no red or orange glow remains on them. Warm lit windows, street lights and"
+    " lamps only where the scene has them. Unlit nature stays dark." + KEEP,
 }
 
 
