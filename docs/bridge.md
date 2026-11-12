@@ -15,7 +15,8 @@ tv.bridge.token=<the dashboard token named "projector">
 
 ## One-off grant
 
-The self-update installs with no prompt only when the launcher may install packages:
+The self-update installs with no prompt only when the launcher may install packages. The manifest
+also declares UPDATE_PACKAGES_WITHOUT_USER_ACTION, which Android 12 needs for the same reason:
 
 ```bash
 tools/venv/bin/python -I tools/tv.py "appops set com.gathin.tvhome REQUEST_INSTALL_PACKAGES allow"
