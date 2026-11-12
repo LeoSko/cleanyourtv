@@ -5,6 +5,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -19,6 +20,7 @@ import java.util.concurrent.Executors;
  * the worker until a finished frame is handed over.
  */
 public final class SkyRenderer {
+    private static final String TAG = "SkyRenderer";
 
     /** What the next composition shows: one pack on one surface at one instant, in one weather. */
     private static final class Request {
@@ -90,6 +92,11 @@ public final class SkyRenderer {
         SkyBodies.Stars list = new SkyBodies.Stars(catalog.size());
         SkyFrame frame = working;
         Bitmap picture = frame == null ? null : frame.compose(r.millis, lat, lon, fx, list);
+        // One line a minute: what the frame shows can be checked over logcat against the clock.
+        if (picture != null) {
+            Log.i(TAG, String.format(java.util.Locale.ROOT, "frame %s rev %d at %d: sun %.1f/%.0f, %s, glow %.2f, clouds %.2f",
+                    r.pack.dir.getName(), r.pack.rev, r.millis, frame.sun.alt, frame.sun.az, frame.blend, frame.glow.strength, fx.clouds));
+        }
         SkyFrame retired = old;
         main.post(() -> handOver(frame, picture, list, fx, retired));
     }

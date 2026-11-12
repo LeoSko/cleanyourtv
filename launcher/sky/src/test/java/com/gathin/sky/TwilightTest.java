@@ -85,4 +85,21 @@ public class TwilightTest {
         assertEquals(Twilight.MAX_GRADE, Twilight.grade(Twilight.at(0, sky(0, 0))), 1e-6);
         assertEquals(0, Twilight.grade(Twilight.at(30, sky(0, 0))), 1e-6);
     }
+
+    /** FLEET-331: the projector showed a red sky at 23:28 in Limassol; at that minute nothing warm may draw. */
+    @Test
+    public void lateNightInLimassolDrawsOnlyTheNightPicture() {
+        double jd = Ephemeris.julianDay(java.time.Instant.parse("2026-11-12T21:28:00Z").toEpochMilli());
+        Ephemeris.Horizontal sun = Ephemeris.horizontal(Ephemeris.sun(jd), jd, 34.703, 33.0502);
+        assertTrue(sun.alt < -60);
+        SkyModel.Blend blend = SkyModel.blend(sun.alt, sun.az < 180);
+        assertEquals(SkyModel.NIGHT, blend.from);
+        assertEquals(0, blend.t, 1e-6);
+        Twilight.Glow glow = Twilight.at(sun.alt, sky(0.5f, 0));
+        assertEquals(0, glow.strength, 1e-6);
+        assertEquals(0, glow.belt, 1e-6);
+        assertEquals(0, Twilight.grade(glow), 1e-6);
+        int night = 0xFF262C3A;
+        assertEquals(night, Twilight.cloudColor(night, glow, 0.5f));
+    }
 }

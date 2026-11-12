@@ -21,6 +21,11 @@ public final class SkyModel {
             this.to = to;
             this.t = t;
         }
+
+        @Override
+        public String toString() {
+            return String.format(java.util.Locale.ROOT, "%s->%s %.2f", from, to, t);
+        }
     }
 
     /** Where the sky sits on one surface: the size, the horizon row and the compass direction of the view. */

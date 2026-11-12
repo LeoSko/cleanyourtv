@@ -30,6 +30,8 @@ final class SkyFrame {
     /** The sun and the twilight glow of the last composed minute; WeatherLayer colours the clouds by them. */
     Ephemeris.Horizontal sun;
     Twilight.Glow glow = Twilight.NONE;
+    /** The pack pictures of the last composed minute. */
+    SkyModel.Blend blend;
 
     private final SkyBodies bodies;
     private final Bitmap[] buffers = new Bitmap[2];
@@ -74,7 +76,7 @@ final class SkyFrame {
         double jd = Ephemeris.julianDay(millis);
         sun = Ephemeris.horizontal(Ephemeris.sun(jd), jd, lat, lon);
         glow = Twilight.at(sun.alt, fx);
-        SkyModel.Blend blend = SkyModel.blend(sun.alt, sun.az < 180);
+        blend = SkyModel.blend(sun.alt, sun.az < 180);
         if (buffers[back] == null) buffers[back] = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         Bitmap frame = buffers[back];
         Canvas canvas = new Canvas(frame);
