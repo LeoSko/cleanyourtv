@@ -1,4 +1,4 @@
-package com.gathin.tvhome;
+package com.gathin.sky;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;

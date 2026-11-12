@@ -1,4 +1,4 @@
-package com.gathin.tvhome;
+package com.gathin.sky;
 
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -85,12 +85,12 @@ final class SkyBodies {
         float glow = 90 * u;
         if (x < -glow || x > p.width + glow || y > p.height + glow) return;
         // Warmer and redder as it nears the horizon.
-        int color = Sky.lerpColor(0xFFFF8A3C, 0xFFFFF2C8, (float) Math.max(0, Math.min(1, sun.alt / 12)));
+        int color = SkyModel.lerpColor(0xFFFF8A3C, 0xFFFFF2C8, (float) Math.max(0, Math.min(1, sun.alt / 12)));
         paint.setShader(new RadialGradient(x, y, glow, new int[]{withAlpha(color, 0.75f * through),
                 withAlpha(color, 0.25f * through), color & 0x00FFFFFF}, new float[]{0, 0.25f, 1}, Shader.TileMode.CLAMP));
         canvas.drawCircle(x, y, glow, paint);
         paint.setShader(null);
-        paint.setColor(withAlpha(Sky.lerpColor(color, 0xFFFFFFFF, 0.6f), through));
+        paint.setColor(withAlpha(SkyModel.lerpColor(color, 0xFFFFFFFF, 0.6f), through));
         canvas.drawCircle(x, y, 11 * u, paint);
     }
 

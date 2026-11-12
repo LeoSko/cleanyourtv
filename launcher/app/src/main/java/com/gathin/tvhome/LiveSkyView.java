@@ -5,6 +5,8 @@ import android.graphics.Canvas;
 import android.os.SystemClock;
 import android.view.View;
 
+import com.gathin.sky.SkyRenderer;
+
 /**
  * Hosts a SkyRenderer in the Home screen: draws its frame and asks for the next one only while Home is
  * resumed and the view is on screen, at the pace the renderer names (a few frames a second for the

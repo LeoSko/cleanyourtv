@@ -5,6 +5,8 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.util.Log;
 
+import com.gathin.sky.Net;
+
 import org.json.JSONException;
 import org.json.JSONObject;
 

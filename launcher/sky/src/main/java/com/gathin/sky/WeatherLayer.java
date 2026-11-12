@@ -1,4 +1,4 @@
-package com.gathin.tvhome;
+package com.gathin.sky;
 
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -48,7 +48,7 @@ final class WeatherLayer {
         boolean recount = effects.rainDrops != fx.rainDrops || effects.snowFlakes != fx.snowFlakes;
         fx = effects;
         float day = (float) Math.max(0, Math.min(1, (sunAlt + 8) / 14));
-        cloudColor = Sky.lerpColor(0xFF262C3A, 0xFFEEF0F4, day);
+        cloudColor = SkyModel.lerpColor(0xFF262C3A, 0xFFEEF0F4, day);
         if (recount) {
             for (int i = 0; i < MAX_PARTICLES; i++) respawn(i, frame, random.nextFloat() * frame.height);
         }

@@ -1,4 +1,4 @@
-package com.gathin.tvhome;
+package com.gathin.sky;
 
 import org.junit.After;
 import org.junit.Before;
@@ -17,11 +17,7 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.*;
 
 /** SkyPack.sync against a local HTTP server (a bare socket: android.jar has no HttpServer) that plays the bridge's sky routes. */
 public class SkyPackTest {

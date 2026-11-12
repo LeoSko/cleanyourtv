@@ -1,4 +1,4 @@
-package com.gathin.tvhome;
+package com.gathin.sky;
 
 import org.junit.Test;
 
@@ -77,8 +77,8 @@ public class SkyModelTest {
         assertEquals(4.5, SkyModel.limitingMagnitude(-40), 1e-9);
     }
 
-    private static Weather.Current weather(int code, int clouds, double mm, double windFrom, double visibility) {
-        return new Weather.Current(18, code, true, clouds, mm, 0, 20, windFrom, visibility);
+    private static OpenMeteo.Current weather(int code, int clouds, double mm, double windFrom, double visibility) {
+        return new OpenMeteo.Current(18, code, true, clouds, mm, 0, 20, windFrom, visibility);
     }
 
     @Test

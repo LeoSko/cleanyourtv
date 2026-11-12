@@ -1,5 +1,7 @@
 package com.gathin.tvhome;
 
+import com.gathin.sky.SkyModel;
+
 /**
  * Time-of-day sky palette for the optional "sunset" backdrop (config.xml, sky_intensity).
  *
@@ -87,9 +89,9 @@ final class Sky {
         }
         float t = b.minute == a.minute ? 0f : (m - a.minute) / (float) (b.minute - a.minute);
         return new Palette(
-                lerpColor(a.top, b.top, t),
-                lerpColor(a.mid, b.mid, t),
-                lerpColor(a.bottom, b.bottom, t),
+                SkyModel.lerpColor(a.top, b.top, t),
+                SkyModel.lerpColor(a.mid, b.mid, t),
+                SkyModel.lerpColor(a.bottom, b.bottom, t),
                 lerp(a.sun, b.sun, t),
                 lerp(a.sunX, b.sunX, t));
     }
@@ -97,16 +99,6 @@ final class Sky {
     /** Minute of day, 0 to 1439, of a wall clock time. */
     static int minuteOfDay(int hour, int minute) {
         return Math.max(0, Math.min(23, hour)) * 60 + Math.max(0, Math.min(59, minute));
-    }
-
-    /** Blends two opaque ARGB colours channel by channel; {@code t} is 0 to 1. */
-    static int lerpColor(int from, int to, float t) {
-        float f = Math.max(0f, Math.min(1f, t));
-        int a = Math.round(((from >>> 24) & 0xFF) + (((to >>> 24) & 0xFF) - ((from >>> 24) & 0xFF)) * f);
-        int r = Math.round(((from >> 16) & 0xFF) + (((to >> 16) & 0xFF) - ((from >> 16) & 0xFF)) * f);
-        int g = Math.round(((from >> 8) & 0xFF) + (((to >> 8) & 0xFF) - ((from >> 8) & 0xFF)) * f);
-        int b = Math.round((from & 0xFF) + ((to & 0xFF) - (from & 0xFF)) * f);
-        return (a << 24) | (r << 16) | (g << 8) | b;
     }
 
     private static int lerp(int from, int to, float t) {

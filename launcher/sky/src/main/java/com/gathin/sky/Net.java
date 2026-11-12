@@ -1,4 +1,4 @@
-package com.gathin.tvhome;
+package com.gathin.sky;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -11,24 +11,24 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
-/** Small blocking HTTP calls for the weather, the picture of the day and the YouTube history. Call off the main thread. */
-final class Net {
+/** Small blocking HTTP calls: the weather, the picture of the day, the sky packs, the launcher's YouTube history. Call off the main thread. */
+public final class Net {
     private static final int TIMEOUT_MS = 15_000;
 
     private Net() {
     }
 
-    static String get(String url) throws IOException {
+    public static String get(String url) throws IOException {
         return request("GET", url, null, null, null);
     }
 
     /** POST with a body; contentType null skips the header. Headers may be null. */
-    static String post(String url, String contentType, String body, Map<String, String> headers) throws IOException {
+    public static String post(String url, String contentType, String body, Map<String, String> headers) throws IOException {
         return request("POST", url, contentType, body, headers);
     }
 
     /** Downloads to a temporary file next to target, then renames it, so a cut connection never leaves half a file. */
-    static void download(String url, File target) throws IOException {
+    public static void download(String url, File target) throws IOException {
         HttpURLConnection c = open("GET", url, null);
         File part = new File(target.getPath() + ".part");
         try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(part)) {

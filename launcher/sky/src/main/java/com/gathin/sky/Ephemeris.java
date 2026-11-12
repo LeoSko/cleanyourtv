@@ -1,4 +1,4 @@
-package com.gathin.tvhome;
+package com.gathin.sky;
 
 /**
  * Where the sun and the moon stand in the sky (docs/live-sky.md, sky bodies): the low-precision formulas

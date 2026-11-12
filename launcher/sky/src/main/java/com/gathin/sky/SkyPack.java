@@ -1,4 +1,4 @@
-package com.gathin.tvhome;
+package com.gathin.sky;
 
 import org.json.JSONException;
 import org.json.JSONObject;

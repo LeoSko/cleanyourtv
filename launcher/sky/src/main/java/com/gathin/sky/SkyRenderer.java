@@ -1,4 +1,4 @@
-package com.gathin.tvhome;
+package com.gathin.sky;
 
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -18,7 +18,7 @@ import java.util.concurrent.Executors;
  * Threading: {@link #show} and {@link #draw} run on the main thread; the frames and the decoding stay on
  * the worker until a finished frame is handed over.
  */
-final class SkyRenderer {
+public final class SkyRenderer {
 
     /** What the next composition shows: one pack on one surface at one instant, in one weather. */
     private static final class Request {
@@ -26,9 +26,9 @@ final class SkyRenderer {
         final int width;
         final int height;
         final long millis;
-        final Weather.Current weather;
+        final OpenMeteo.Current weather;
 
-        Request(SkyPack pack, int width, int height, long millis, Weather.Current weather) {
+        Request(SkyPack pack, int width, int height, long millis, OpenMeteo.Current weather) {
             this.pack = pack;
             this.width = width;
             this.height = height;
@@ -68,7 +68,7 @@ final class SkyRenderer {
     }
 
     /** Composes {@code pack} at {@code millis}; while one composition runs, only the newest request waits. */
-    void show(SkyPack pack, int width, int height, long millis, Weather.Current current) {
+    void show(SkyPack pack, int width, int height, long millis, OpenMeteo.Current current) {
         if (width <= 0 || height <= 0) return;
         Request request = new Request(pack, width, height, millis, current);
         if (busy) {
@@ -119,12 +119,12 @@ final class SkyRenderer {
     }
 
     /** A frame is ready: the host can hide its plain wallpaper. */
-    boolean ready() {
+    public boolean ready() {
         return shown != null && shownFrame != null;
     }
 
     /** Main thread; {@code uptime} in milliseconds drives the animation. */
-    void draw(Canvas canvas, long uptime) {
+    public void draw(Canvas canvas, long uptime) {
         if (!ready()) return;
         canvas.drawBitmap(shown, 0, 0, picturePaint);
         stars.draw(canvas, starPaint, uptime);
@@ -132,7 +132,7 @@ final class SkyRenderer {
     }
 
     /** Milliseconds until the next frame should be drawn; 0 when the picture stands still. */
-    long frameDelay() {
+    public long frameDelay() {
         return ready() ? weather.frameDelay(stars.count > 0) : 0;
     }
 

@@ -12,6 +12,8 @@ import android.util.AttributeSet;
 import android.view.Gravity;
 import android.view.View;
 
+import com.gathin.sky.SkyModel;
+
 import androidx.annotation.Nullable;
 
 import java.util.Calendar;
@@ -86,7 +88,7 @@ public class SkyView extends View {
 
         if (sky.sun > 0) {
             // A warm core low on the horizon, where the sun (or its afterglow) sits.
-            int warm = Sky.lerpColor(sky.bottom, 0xFFFFD9A0, 0.65f);
+            int warm = SkyModel.lerpColor(sky.bottom, 0xFFFFD9A0, 0.65f);
             paint.setShader(new RadialGradient(
                     sky.sunX * TEX_W, TEX_H * 0.94f, TEX_W * 0.42f,
                     new int[]{(sky.sun << 24) | (warm & 0x00FFFFFF), warm & 0x00FFFFFF},

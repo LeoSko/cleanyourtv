@@ -1,4 +1,4 @@
-package com.gathin.tvhome;
+package com.gathin.sky;
 
 /**
  * Mercury to Saturn for the live sky: JPL's "Approximate Positions of the Planets" (E. M. Standish),

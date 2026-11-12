@@ -1,4 +1,4 @@
-package com.gathin.tvhome;
+package com.gathin.sky;
 
 /**
  * The rules of docs/live-sky.md as plain numbers: which pack pictures blend at a sun altitude, where an
@@ -8,7 +8,7 @@ package com.gathin.tvhome;
  * Pure maths on the JVM, no Android types, so the launcher and a live wallpaper share it and the tests
  * pin the contract's tables.
  */
-final class SkyModel {
+public final class SkyModel {
 
     /** Two pack pictures and how far the blend has gone from the first to the second, 0 to 1. */
     static final class Blend {
@@ -117,7 +117,7 @@ final class SkyModel {
      * {@code width} x {@code height} surface: {left, top, right, bottom} as fractions of the picture.
      * Portrait cuts the sides, a surface wider than the picture cuts the top and the bottom.
      */
-    static float[] crop(float imageAspect, int width, int height) {
+    public static float[] crop(float imageAspect, int width, int height) {
         float surface = width / (float) height;
         if (surface < imageAspect) {
             float keep = surface / imageAspect;
@@ -140,7 +140,7 @@ final class SkyModel {
     }
 
     /** The weather mapping of docs/live-sky.md for a view toward {@code facing} degrees. */
-    static Effects effects(Weather.Current w, double facing) {
+    static Effects effects(OpenMeteo.Current w, double facing) {
         int code = w.code;
         boolean storm = code >= 95;
         boolean fog = code == 45 || code == 48 || w.visibility < 1000;
@@ -171,5 +171,15 @@ final class SkyModel {
         else if (code == 85 || code == 86) base = code == 85 ? 120 : 240;
         else return 0;
         return (int) Math.min(350, Math.max(base, cm * 120));
+    }
+
+    /** Blends two ARGB colours channel by channel; {@code t} is 0 to 1. */
+    public static int lerpColor(int from, int to, float t) {
+        float f = Math.max(0f, Math.min(1f, t));
+        int a = Math.round(((from >>> 24) & 0xFF) + (((to >>> 24) & 0xFF) - ((from >>> 24) & 0xFF)) * f);
+        int r = Math.round(((from >> 16) & 0xFF) + (((to >> 16) & 0xFF) - ((from >> 16) & 0xFF)) * f);
+        int g = Math.round(((from >> 8) & 0xFF) + (((to >> 8) & 0xFF) - ((from >> 8) & 0xFF)) * f);
+        int b = Math.round((from & 0xFF) + ((to & 0xFF) - (from & 0xFF)) * f);
+        return (a << 24) | (r << 16) | (g << 8) | b;
     }
 }

@@ -1,4 +1,4 @@
-package com.gathin.tvhome;
+package com.gathin.sky;
 
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -87,7 +87,7 @@ final class SkyFrame {
 
     /** One pack picture, centre-cropped to the surface; decoded, drawn and dropped at once. */
     private boolean drawPicture(Canvas canvas, String variant, int alpha) {
-        Bitmap picture = DailyWallpaper.decode(pack.file(variant), width, height);
+        Bitmap picture = Bitmaps.decode(pack.file(variant), width, height);
         if (picture == null) return false;
         Rect src = new Rect(Math.round(crop[0] * picture.getWidth()), Math.round(crop[1] * picture.getHeight()),
                 Math.round(crop[2] * picture.getWidth()), Math.round(crop[3] * picture.getHeight()));

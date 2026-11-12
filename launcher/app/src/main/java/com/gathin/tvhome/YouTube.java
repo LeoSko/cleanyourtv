@@ -7,6 +7,8 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 import android.util.Log;
 
+import com.gathin.sky.Net;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;

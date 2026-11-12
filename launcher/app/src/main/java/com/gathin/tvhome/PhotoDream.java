@@ -15,6 +15,8 @@ import android.view.animation.LinearInterpolator;
 import android.widget.ImageView;
 import android.widget.TextView;
 
+import com.gathin.sky.Bitmaps;
+
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -56,7 +58,7 @@ public class PhotoDream extends DreamService {
         api = cfg.weatherApi;
         ImageView photo = findViewById(R.id.dreamPhoto);
         DisplayMetrics metrics = getResources().getDisplayMetrics();
-        Bitmap bitmap = DailyWallpaper.decode(DailyWallpaper.file(this), metrics.widthPixels, metrics.heightPixels);
+        Bitmap bitmap = Bitmaps.decode(DailyWallpaper.file(this), metrics.widthPixels, metrics.heightPixels);
         if (bitmap == null) return;
         photo.setImageBitmap(bitmap);
         // Zoom in a little and drift sideways, then back: enough to look alive, too slow to notice as motion.

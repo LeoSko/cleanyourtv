@@ -1,5 +1,7 @@
 package com.gathin.tvhome;
 
+import com.gathin.sky.SkyModel;
+
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -40,7 +42,7 @@ public class SkyTest {
         Sky.Palette dawn = Sky.at(390);
         Sky.Palette sunrise = Sky.at(450);
         Sky.Palette half = Sky.at(420);
-        assertEquals(Sky.lerpColor(dawn.top, sunrise.top, 0.5f), half.top);
+        assertEquals(SkyModel.lerpColor(dawn.top, sunrise.top, 0.5f), half.top);
         assertNotEquals(dawn.top, half.top);
         assertNotEquals(sunrise.top, half.top);
     }

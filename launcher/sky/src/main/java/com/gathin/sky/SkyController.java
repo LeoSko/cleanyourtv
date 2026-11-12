@@ -1,0 +1,198 @@
+package com.gathin.sky;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+
+import org.json.JSONException;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Keeps one live sky up to date for a host (the TV launcher's Home, the phone wallpaper): the sky pack
+ * of the current picture from the bridge (hourly), the weather (every 10 minutes while a pack is there)
+ * and a new frame from SkyRenderer every minute. The host gives the surface size, says which picture
+ * is on screen, calls {@link #update} once a minute while it is visible, and draws {@link #renderer}.
+ *
+ * All calls on the main thread; the network and the decoding run on a worker.
+ */
+public final class SkyController {
+
+    /** The host hears about every new frame; {@code live} is false while no pack frame is ready. */
+    public interface Listener {
+        void onFrame(boolean live);
+    }
+
+    private static final String TAG = "SkyController";
+    private static final long WEATHER_MS = 10 * 60_000L;
+    private static final long PACK_MS = 60 * 60_000L;
+    /** The reading a weather override edits when no real one came in yet. */
+    private static final OpenMeteo.Current MILD = new OpenMeteo.Current(18, 0, true, 0, 0, 0, 0, 0, 50_000);
+
+    private final SkyRenderer renderer;
+    private final File root;
+    private final String api;
+    private final String location;
+    private final String bridge;
+    private final String token;
+    private final Listener listener;
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private int width;
+    private int height;
+    private String id = "";
+    private SkyPack pack;
+    private OpenMeteo.Current weather;
+    private long weatherAt;
+    private long packAt;
+    private boolean weatherLoading;
+    private boolean syncing;
+    private long fixedTime;
+    private int fixedCode = -1;
+    private int fixedClouds = -1;
+
+    private SkyController(StarCatalog stars, double[] at, double facing, File root, String api, String location,
+                          String bridge, String token, Listener listener) {
+        this.root = root;
+        this.api = api;
+        this.location = location;
+        this.bridge = bridge;
+        this.token = token;
+        this.listener = listener;
+        renderer = new SkyRenderer(stars, at[0], at[1], facing, this::frameReady);
+    }
+
+    /**
+     * A controller with packs in {@code root}, the weather from {@code api} at {@code location}
+     * ("latitude,longitude"), a view toward {@code facing} degrees, and the bridge at {@code bridge} with
+     * {@code token} (either empty: no downloads). Null without a usable location or star asset.
+     */
+    public static SkyController create(Context context, File root, String api, String location, double facing,
+                                       String bridge, String token, Listener listener) {
+        try (InputStream in = context.getAssets().open(StarCatalog.ASSET)) {
+            StarCatalog stars = StarCatalog.read(in);
+            return new SkyController(stars, OpenMeteo.latLon(location), facing, root, api, location,
+                    bridge.trim(), token.trim(), listener);
+        } catch (IOException e) {
+            Log.w(TAG, "off: " + e);
+            return null;
+        }
+    }
+
+    public SkyRenderer renderer() {
+        return renderer;
+    }
+
+    /** The surface to draw for; a new size recomposes at once. */
+    public void setSize(int surfaceWidth, int surfaceHeight) {
+        if (surfaceWidth == width && surfaceHeight == height) return;
+        width = surfaceWidth;
+        height = surfaceHeight;
+        compose();
+    }
+
+    /** The picture on screen is now {@code pictureId}: its pack, if there is one, takes over. */
+    public void picture(String pictureId) {
+        if (pictureId.equals(id)) return;
+        id = pictureId;
+        pack = null;
+        listener.onFrame(false);
+        packAt = 0;
+        update();
+    }
+
+    /** Once a minute while visible: a new frame, and the weather and the pack when they are due. */
+    public void update() {
+        long now = System.currentTimeMillis();
+        if (pack != null && !weatherLoading && now - weatherAt >= WEATHER_MS) fetchWeather();
+        if (!syncing && !id.isEmpty() && now - packAt >= PACK_MS) syncPack(now);
+        compose();
+    }
+
+    /**
+     * For tests: a fixed time (Unix ms), weather code and cloud cover; 0 and -1 keep the real values.
+     * Stays until the next call.
+     */
+    public void override(long millis, int code, int clouds) {
+        fixedTime = millis;
+        fixedCode = code;
+        fixedClouds = clouds;
+        Log.i(TAG, "override: time=" + millis + " code=" + code + " clouds=" + clouds + " pack=" + (pack != null));
+        compose();
+    }
+
+    public void close() {
+        worker.shutdownNow();
+        renderer.close();
+    }
+
+    private void compose() {
+        if (pack == null) return;
+        long millis = fixedTime > 0 ? fixedTime : System.currentTimeMillis();
+        renderer.show(pack, width, height, millis, shownWeather());
+    }
+
+    private OpenMeteo.Current shownWeather() {
+        if (fixedCode < 0 && fixedClouds < 0) return weather;
+        OpenMeteo.Current base = weather != null ? weather : MILD;
+        return base.with(fixedCode >= 0 ? fixedCode : base.code, fixedClouds >= 0 ? fixedClouds : base.cloudCover);
+    }
+
+    private void frameReady() {
+        listener.onFrame(pack != null && renderer.ready());
+    }
+
+    private void fetchWeather() {
+        weatherLoading = true;
+        worker.execute(() -> {
+            OpenMeteo.Current fresh = null;
+            try {
+                fresh = OpenMeteo.current(api, location);
+            } catch (IOException | JSONException e) {
+                Log.w(TAG, "weather: " + e);
+            }
+            OpenMeteo.Current result = fresh;
+            main.post(() -> {
+                weatherLoading = false;
+                // A failed read (offline at boot) tries again on the next minute tick.
+                weatherAt = result != null ? System.currentTimeMillis() : 0;
+                if (result == null) return;
+                weather = result;
+                compose();
+            });
+        });
+    }
+
+    /** The pack on disk first, then the bridge for a newer one; a missing server route stays quiet. */
+    private void syncPack(long now) {
+        syncing = true;
+        packAt = now;
+        String pictureId = id;
+        worker.execute(() -> {
+            postPack(pictureId, SkyPack.load(root, pictureId));
+            if (bridge.isEmpty() || token.isEmpty()) return;
+            try {
+                if (!root.isDirectory() && !root.mkdirs()) throw new IOException("mkdir failed: " + root);
+                if (SkyPack.sync(root, pictureId, bridge, token)) postPack(pictureId, SkyPack.load(root, pictureId));
+            } catch (IOException | JSONException e) {
+                Log.d(TAG, "pack " + pictureId + ": " + e);
+            }
+        });
+        worker.execute(() -> main.post(() -> syncing = false));
+    }
+
+    private void postPack(String pictureId, SkyPack loaded) {
+        main.post(() -> {
+            if (!pictureId.equals(id) || loaded == null) return;
+            // The hourly look at the disk finds the same copy: keep the frame and its decoded masks.
+            if (pack != null && pack.rev == loaded.rev) return;
+            pack = loaded;
+            compose();
+        });
+    }
+}

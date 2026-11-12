@@ -1,4 +1,4 @@
-package com.gathin.tvhome;
+package com.gathin.sky;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -55,9 +55,9 @@ final class StarCatalog {
 
     /** Star colour from B-V: blue-white under 0, white near 0.4, yellow near 1, orange over 1.4. */
     static int tint(float bv) {
-        if (bv < 0) return Sky.lerpColor(0xFFB4C8FF, 0xFFE6EEFF, (bv + 0.4f) / 0.4f);
-        if (bv < 0.5f) return Sky.lerpColor(0xFFE6EEFF, 0xFFFFFFFF, bv / 0.5f);
-        if (bv < 1.0f) return Sky.lerpColor(0xFFFFFFFF, 0xFFFFEBC4, (bv - 0.5f) / 0.5f);
-        return Sky.lerpColor(0xFFFFEBC4, 0xFFFFC890, (bv - 1.0f) / 0.6f);
+        if (bv < 0) return SkyModel.lerpColor(0xFFB4C8FF, 0xFFE6EEFF, (bv + 0.4f) / 0.4f);
+        if (bv < 0.5f) return SkyModel.lerpColor(0xFFE6EEFF, 0xFFFFFFFF, bv / 0.5f);
+        if (bv < 1.0f) return SkyModel.lerpColor(0xFFFFFFFF, 0xFFFFEBC4, (bv - 0.5f) / 0.5f);
+        return SkyModel.lerpColor(0xFFFFEBC4, 0xFFFFC890, (bv - 1.0f) / 0.6f);
     }
 }

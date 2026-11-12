@@ -3,7 +3,6 @@ package com.gathin.tvhome;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
@@ -13,6 +12,9 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+
+import com.gathin.sky.Bing;
+import com.gathin.sky.Bitmaps;
 
 import org.json.JSONObject;
 
@@ -28,10 +30,6 @@ import java.util.concurrent.Executors;
  */
 final class DailyWallpaper {
     private static final String TAG = "DailyWallpaper";
-    private static final String ARCHIVE = "https://www.bing.com/HPImageArchive.aspx?format=js&n=1";
-    /** Bing keeps 8 days per market; Next walks them, then the next market, for a few dozen different pictures. */
-    private static final String[] MARKETS = {"en-US", "en-GB", "de-DE", "fr-FR", "ja-JP", "en-AU", "it-IT", "es-ES"};
-    private static final int DAYS = 8;
     private static final long CHECK_MS = 60 * 60_000L;
 
     private final ImageView image;
@@ -84,7 +82,7 @@ final class DailyWallpaper {
 
     /** Called on resume and every minute; looks for a new picture at most once an hour. */
     void update() {
-        if (sky != null) sky.update();
+        if (sky != null) sky.controller.update();
         long now = System.currentTimeMillis();
         if (checking || now - lastCheck < CHECK_MS) return;
         lastCheck = now;
@@ -93,7 +91,7 @@ final class DailyWallpaper {
             Bitmap fresh = null;
             boolean failed = false;
             try {
-                JSONObject today = picture(0);
+                JSONObject today = Bing.picture(0);
                 String day = today.getString("startdate");
                 // A new day brings the new picture, also after Next: the owner's pick lasts until then.
                 if (!day.equals(preferences.getString("day", "")) || !file.isFile()) {
@@ -125,11 +123,11 @@ final class DailyWallpaper {
             try {
                 int pick = preferences.getInt("pick", 0);
                 String current = preferences.getString("urlbase", "");
-                for (int tries = 0; tries < MARKETS.length * DAYS && fresh == null; tries++) {
-                    pick = (pick + 1) % (MARKETS.length * DAYS);
-                    JSONObject picture = picture(pick);
+                for (int tries = 0; tries < Bing.CHOICES && fresh == null; tries++) {
+                    pick = (pick + 1) % Bing.CHOICES;
+                    JSONObject picture = Bing.picture(pick);
                     // Markets share most pictures under different names; compare the picture id, not the URL.
-                    if (id(picture.getString("urlbase")).equals(id(current))) continue;
+                    if (Bing.id(picture.getString("urlbase")).equals(Bing.id(current))) continue;
                     show(picture);
                     preferences.edit().putInt("pick", pick).apply();
                     fresh = decode(file);
@@ -163,7 +161,7 @@ final class DailyWallpaper {
 
     /** The live sky follows the picture on screen. */
     private void showSky() {
-        if (sky != null) sky.picture(id(preferences.getString("urlbase", "")));
+        if (sky != null) sky.controller.picture(Bing.id(preferences.getString("urlbase", "")));
     }
 
     /** The live sky covers the picture (drop it from memory) or went away (decode it again). */
@@ -182,43 +180,11 @@ final class DailyWallpaper {
         });
     }
 
-    /** Archive entry number pick: day pick % 8 of market pick / 8. */
-    private static JSONObject picture(int pick) throws java.io.IOException, org.json.JSONException {
-        String url = ARCHIVE + "&idx=" + (pick % DAYS) + "&mkt=" + MARKETS[pick / DAYS % MARKETS.length];
-        return new JSONObject(Net.get(url)).getJSONArray("images").getJSONObject(0);
-    }
-
     private void show(JSONObject picture) throws java.io.IOException, org.json.JSONException {
-        String urlbase = picture.getString("urlbase");
-        Net.download("https://www.bing.com" + urlbase + "_UHD.jpg", file);
-        preferences.edit().putString("urlbase", urlbase).apply();
-    }
-
-    /** "/th?id=OHR.BrownSloth_EN-US6816754257" to "BrownSloth". */
-    static String id(String urlbase) {
-        int dot = urlbase.indexOf("OHR.");
-        String name = dot >= 0 ? urlbase.substring(dot + 4) : urlbase;
-        int cut = name.indexOf('_');
-        return cut >= 0 ? name.substring(0, cut) : name;
+        preferences.edit().putString("urlbase", Bing.download(picture, file)).apply();
     }
 
     private Bitmap decode(File source) {
-        return decode(source, width, height);
-    }
-
-    /** Decodes at the largest power-of-two step that still covers width x height: UHD becomes 1920x1080. */
-    static Bitmap decode(File source, int width, int height) {
-        if (!source.isFile()) return null;
-        BitmapFactory.Options bounds = new BitmapFactory.Options();
-        bounds.inJustDecodeBounds = true;
-        BitmapFactory.decodeFile(source.getPath(), bounds);
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
-        BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inSampleSize = 1;
-        while (bounds.outWidth / (options.inSampleSize * 2) >= width
-                && bounds.outHeight / (options.inSampleSize * 2) >= height) {
-            options.inSampleSize *= 2;
-        }
-        return BitmapFactory.decodeFile(source.getPath(), options);
+        return Bitmaps.decode(source, width, height);
     }
 }
