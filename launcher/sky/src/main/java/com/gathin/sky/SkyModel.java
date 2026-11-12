@@ -160,12 +160,12 @@ public final class SkyModel {
     /** Streak count: the larger of the code's own strength and the measured rate (mm per hour). */
     static int rainDrops(int code, double mm) {
         int base;
-        if (code >= 51 && code <= 57) base = 60 + (code - 51) * 15;
-        else if (code >= 61 && code <= 67) base = code == 61 || code == 66 ? 100 : code == 63 ? 180 : 300;
-        else if (code >= 80 && code <= 82) base = 120 + (code - 80) * 100;
-        else if (code >= 95) base = 300;
+        if (code >= 51 && code <= 57) base = 120 + (code - 51) * 30;
+        else if (code >= 61 && code <= 67) base = code == 61 || code == 66 ? 220 : code == 63 ? 400 : 650;
+        else if (code >= 80 && code <= 82) base = 260 + (code - 80) * 200;
+        else if (code >= 95) base = 650;
         else return 0;
-        return (int) Math.min(450, Math.max(base, mm * 60));
+        return (int) Math.min(800, Math.max(base, mm * 120));
     }
 
     /** Flake count from the code and the measured snowfall (cm per hour). */

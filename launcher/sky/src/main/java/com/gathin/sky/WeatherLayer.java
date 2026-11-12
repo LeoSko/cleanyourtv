@@ -20,7 +20,7 @@ import java.util.Random;
  * 960x540 masks), so a frame costs little even on the projector's weak GPU.
  */
 final class WeatherLayer {
-    private static final int MAX_PARTICLES = 450;
+    private static final int MAX_PARTICLES = 800;
     private static final float ONE_PX_SCALE = 1920 / 180f;
 
     private final Random random = new Random(7);
@@ -110,16 +110,18 @@ final class WeatherLayer {
 
     private void drawRain(Canvas canvas, SkyFrame frame, float dt, float u) {
         float slant = fx.windDx * frame.projection.scale / (1400 * u) + 0.05f;
-        float length = 24 * u;
-        paint.setColor(0x58C8D2DE);
-        paint.setStrokeWidth(1.4f * u);
+        float length = 46 * u;
+        paint.setColor(0x8CD2DCE8);
         int n = Math.min(fx.rainDrops, MAX_PARTICLES);
         for (int i = 0; i < n; i++) {
             float fall = speed[i] * 1400 * u * dt;
             py[i] += fall;
             px[i] += fall * slant;
             if (py[i] > frame.height || px[i] < -length || px[i] > frame.width + length) respawn(i, frame, -length);
-            canvas.drawLine(px[i], py[i], px[i] - length * slant, py[i] - length, paint);
+            // Faster drops read as nearer: longer and thicker streaks give the rain some depth.
+            float near = length * (0.6f + 0.5f * speed[i]);
+            paint.setStrokeWidth((1.2f + speed[i]) * u);
+            canvas.drawLine(px[i], py[i], px[i] - near * slant, py[i] - near, paint);
         }
     }
 
