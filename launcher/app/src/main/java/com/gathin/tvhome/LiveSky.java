@@ -21,7 +21,7 @@ import java.util.function.Consumer;
  * The live sky wallpaper on Home (FLEET-331, docs/live-sky.md): when a sky pack exists for the picture of
  * the day, a LiveSkyView takes the place of DailyWallpaper's picture. SkyController keeps the pack in
  * filesDir/sky/ up to date from the projector bridge and recomposes the frame every minute; this class
- * puts it on Home and runs it with Home's lifecycle.
+ * puts it on Home or on the screensaver (PhotoDream) and runs it with their lifecycle.
  *
  * For tests on the projector a broadcast, registered at runtime only while Home is resumed and not
  * exported, overrides the time, the weather code and the cloud cover until "clear":
@@ -32,7 +32,8 @@ final class LiveSky {
     private static final String TAG = "LiveSky";
 
     private final Context app;
-    private final LiveSkyView view;
+    /** The view on screen; PhotoDream slows its frame rate. */
+    final LiveSkyView view;
     /** The picture, the pack, the weather and the frames; DailyWallpaper tells it which picture shows. */
     final SkyController controller;
     private final Consumer<SkyLight> onLight;

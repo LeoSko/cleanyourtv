@@ -12,10 +12,12 @@ import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.View;
 import android.view.animation.LinearInterpolator;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
 
 import com.gathin.sky.Bitmaps;
+import com.gathin.sky.SkyLight;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -23,15 +25,24 @@ import java.util.concurrent.Executors;
 /**
  * Screensaver: Home's picture of the day (daily_wallpaper) full screen with a slow pan and zoom, and the clock,
  * date and weather (weather_location) in the corner. Without a downloaded picture it is the clock on black.
+ *
+ * When the picture has a sky pack, Home's live sky (LiveSky) takes its place (FLEET-335): the frame changes
+ * once a minute, the stars and the weather move at most ten times a second, and only while the dream shows.
  */
 public class PhotoDream extends DreamService {
     private static final String TAG = "PhotoDream";
     private static final long PAN_MS = 90_000L;
     private static final long WEATHER_MS = 30 * 60_000L;
+    private static final long MINUTE_MS = 60_000L;
+    private static final long FRAME_MS = 100;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private ObjectAnimator pan;
+    private ImageView photo;
+    /** Null without a weather_location or a star asset. */
+    private LiveSky sky;
+    private boolean dreaming;
     private TextView weather;
     private String location = "";
     private String api = "";
@@ -41,6 +52,14 @@ public class PhotoDream extends DreamService {
         public void run() {
             loadWeather();
             handler.postDelayed(this, WEATHER_MS);
+        }
+    };
+
+    private final Runnable minuteTick = new Runnable() {
+        @Override
+        public void run() {
+            sky.controller.update();
+            handler.postDelayed(this, MINUTE_MS);
         }
     };
 
@@ -56,8 +75,16 @@ public class PhotoDream extends DreamService {
         Config cfg = Config.load(this);
         location = cfg.weatherLocation;
         api = cfg.weatherApi;
-        ImageView photo = findViewById(R.id.dreamPhoto);
+        photo = findViewById(R.id.dreamPhoto);
         DisplayMetrics metrics = getResources().getDisplayMetrics();
+        if (!location.isEmpty()) {
+            sky = LiveSky.create(this, (FrameLayout) photo.getParent(), 1, cfg, metrics.widthPixels,
+                    metrics.heightPixels, this::onLight);
+        }
+        if (sky != null) {
+            sky.view.setMinFrameMs(FRAME_MS);
+            sky.controller.picture(DailyWallpaper.pictureId(DailyWallpaper.preferences(this)));
+        }
         Bitmap bitmap = Bitmaps.decode(DailyWallpaper.file(this), metrics.widthPixels, metrics.heightPixels);
         if (bitmap == null) return;
         photo.setImageBitmap(bitmap);
@@ -76,8 +103,23 @@ public class PhotoDream extends DreamService {
     @Override
     public void onDreamingStarted() {
         super.onDreamingStarted();
-        if (pan != null) pan.start();
+        dreaming = true;
+        if (pan != null && photo.getVisibility() == View.VISIBLE) pan.start();
         if (!location.isEmpty()) handler.post(weatherTick);
+        if (sky != null) {
+            sky.start();
+            handler.post(minuteTick);
+        }
+    }
+
+    /** A live sky frame covers the picture (light), or the sky went away (null): the picture and its pan return. */
+    private void onLight(SkyLight light) {
+        boolean live = light != null;
+        photo.setVisibility(live ? View.GONE : View.VISIBLE);
+        if (pan == null) return;
+        // The pan's animator would tick every frame behind the sky.
+        if (live) pan.cancel();
+        else if (dreaming && !pan.isStarted()) pan.start();
     }
 
     @Override
@@ -89,12 +131,16 @@ public class PhotoDream extends DreamService {
     @Override
     public void onDetachedFromWindow() {
         stop();
+        if (sky != null) sky.close();
         worker.shutdownNow();
         super.onDetachedFromWindow();
     }
 
     private void stop() {
+        dreaming = false;
         handler.removeCallbacks(weatherTick);
+        handler.removeCallbacks(minuteTick);
+        if (sky != null) sky.stop();
         if (pan != null) pan.cancel();
     }
 

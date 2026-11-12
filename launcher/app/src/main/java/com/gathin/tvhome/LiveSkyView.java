@@ -16,6 +16,8 @@ final class LiveSkyView extends View {
     private final Runnable nextFrame = this::invalidate;
     private SkyRenderer renderer;
     private boolean running;
+    /** The shortest wait between two frames; the screensaver runs for hours and keeps it at 100 ms. */
+    private long minFrameMs;
 
     LiveSkyView(Context context) {
         super(context);
@@ -26,6 +28,10 @@ final class LiveSkyView extends View {
     @Override
     public boolean hasOverlappingRendering() {
         return false;
+    }
+
+    void setMinFrameMs(long ms) {
+        minFrameMs = ms;
     }
 
     void setRenderer(SkyRenderer renderer) {
@@ -45,6 +51,6 @@ final class LiveSkyView extends View {
         renderer.draw(canvas, SystemClock.uptimeMillis());
         removeCallbacks(nextFrame);
         long delay = renderer.frameDelay();
-        if (running && delay > 0 && isShown()) postDelayed(nextFrame, delay);
+        if (running && delay > 0 && isShown()) postDelayed(nextFrame, Math.max(delay, minFrameMs));
     }
 }

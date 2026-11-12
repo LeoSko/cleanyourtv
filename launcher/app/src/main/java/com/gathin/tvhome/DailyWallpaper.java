@@ -57,7 +57,7 @@ final class DailyWallpaper {
     DailyWallpaper(Context context, FrameLayout root, Config cfg, Consumer<SkyLight> ambient) {
         this.ambient = ambient;
         file = file(context);
-        preferences = context.getSharedPreferences("daily_wallpaper", Context.MODE_PRIVATE);
+        preferences = preferences(context);
         DisplayMetrics metrics = context.getResources().getDisplayMetrics();
         width = metrics.widthPixels;
         height = metrics.heightPixels;
@@ -172,7 +172,16 @@ final class DailyWallpaper {
 
     /** The live sky follows the picture on screen. */
     private void showSky() {
-        if (sky != null) sky.controller.picture(Bing.id(preferences.getString("urlbase", "")));
+        if (sky != null) sky.controller.picture(pictureId(preferences));
+    }
+
+    /** The id of the picture on screen, the name of its sky pack; PhotoDream asks too. */
+    static String pictureId(SharedPreferences preferences) {
+        return Bing.id(preferences.getString("urlbase", ""));
+    }
+
+    static SharedPreferences preferences(Context context) {
+        return context.getSharedPreferences("daily_wallpaper", Context.MODE_PRIVATE);
     }
 
     /** A live sky frame ({@code light}) or none (null); Home's UI follows the light. */
