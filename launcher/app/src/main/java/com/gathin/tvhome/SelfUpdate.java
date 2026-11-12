@@ -5,9 +5,13 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
+import android.content.pm.PackageManager;
 import android.os.Build;
 import android.util.Log;
+import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -29,10 +33,31 @@ final class SelfUpdate {
     private static final String ACTION = "com.gathin.tvhome.SELF_UPDATE";
     /** The bridge offers the update on every poll: try one APK at most once an hour. */
     private static final long RETRY_MS = 3_600_000;
+    /** The last versionCode that announce() saw start. */
+    private static final String SHOWN = "shown_version";
     private static String tried = "";
     private static long triedAt;
 
     private SelfUpdate() {
+    }
+
+    /**
+     * Shows "Launcher updated to vN" on the first start of a version that this app installed itself.
+     * An ADB install has another installer of record, so it shows nothing. Call on the main thread.
+     */
+    static void announce(Context app, PackageInfo info) {
+        SharedPreferences prefs = app.getSharedPreferences(TAG, Context.MODE_PRIVATE);
+        long version = info.getLongVersionCode();
+        if (prefs.getLong(SHOWN, 0) == version) return;
+        prefs.edit().putLong(SHOWN, version).apply();
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
+        try {
+            String by = app.getPackageManager().getInstallSourceInfo(app.getPackageName()).getInstallingPackageName();
+            if (!app.getPackageName().equals(by)) return;
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new AssertionError(e);
+        }
+        Toast.makeText(app, app.getString(R.string.launcher_updated, version), Toast.LENGTH_LONG).show();
     }
 
     /** Downloads, checks the hash and commits the install session. Blocks: call off the main thread. */

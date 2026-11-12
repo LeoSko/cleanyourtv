@@ -1,6 +1,7 @@
 package com.gathin.tvhome;
 
 import android.content.Context;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.util.Log;
 
@@ -31,14 +32,16 @@ final class Bridge {
         String base = app.getString(R.string.bridge_url).trim();
         String token = app.getString(R.string.bridge_token).trim();
         if (base.isEmpty() || token.isEmpty()) return;
-        thread = new Thread(() -> loop(app, base, token), "bridge");
+        PackageInfo info = packageInfo(app);
+        SelfUpdate.announce(app, info);
+        long version = info.getLongVersionCode();
+        thread = new Thread(() -> loop(app, base, token, version), "bridge");
         thread.setDaemon(true);
         thread.start();
     }
 
-    private static void loop(Context app, String base, String token) {
+    private static void loop(Context app, String base, String token, long version) {
         YouTube youtube = new YouTube(app);
-        long version = versionCode(app);
         long backoff = 0;
         while (true) {
             try {
@@ -82,9 +85,9 @@ final class Bridge {
         }
     }
 
-    private static long versionCode(Context app) {
+    private static PackageInfo packageInfo(Context app) {
         try {
-            return app.getPackageManager().getPackageInfo(app.getPackageName(), 0).getLongVersionCode();
+            return app.getPackageManager().getPackageInfo(app.getPackageName(), 0);
         } catch (PackageManager.NameNotFoundException e) {
             throw new AssertionError(e);
         }

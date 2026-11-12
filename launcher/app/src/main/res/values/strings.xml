@@ -99,4 +99,5 @@
     <string name="youtube_sign_in">Sign in to YouTube for Continue watching\n%1$s   ·   code  %2$s</string>
     <string name="minutes_left">%d min left</string>
     <string name="hours_minutes_left">%1$d h %2$d min left</string>
+    <string name="launcher_updated">Launcher updated to v%d</string>
 </resources>
