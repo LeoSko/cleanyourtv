@@ -1,0 +1,35 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The live sky as a phone live wallpaper (FLEET-333): the same renderer as the TV launcher's Home
+// (the sky module), without any of the launcher. The bridge URL (tv.bridge.url) and the phone's own
+// token (sky.phone.token, which may read only the sky packs) come from local.properties, which git
+// ignores; without the token the wallpaper shows the plain picture of the day.
+def localProps = new Properties()
+def localFile = rootProject.file('local.properties')
+if (localFile.exists()) localFile.withInputStream { localProps.load(it) }
+
+android {
+    namespace 'com.gathin.skywall'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.gathin.skywall'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+        resValue 'string', 'bridge_url', localProps.getProperty('tv.bridge.url', '')
+        resValue 'string', 'bridge_token', localProps.getProperty('sky.phone.token', '')
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation project(':sky')
+}

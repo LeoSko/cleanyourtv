@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Live sky</string>
+    <string name="description">Bing\'s picture of the day with the real sun, moon, stars and weather</string>
+
+    <!-- "latitude,longitude" of the sky and the weather: Limassol, like the launcher's weather_location. -->
+    <string name="sky_location" translatable="false">34.7030,33.0502</string>
+    <!-- The compass direction the viewer looks, degrees: 180 is south (docs/live-sky.md). -->
+    <integer name="sky_facing">180</integer>
+    <!-- Open-Meteo's forecast endpoint (no key). -->
+    <string name="weather_api" translatable="false">https://api.open-meteo.com/v1/forecast</string>
+</resources>
