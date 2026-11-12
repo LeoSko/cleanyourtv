@@ -205,8 +205,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         sky.update();
         wallpaperPlayer.start();
         if (dailyWallpaper != null) {
+            dailyWallpaper.start();   // before update(): a resume looks at the sky pack index at once
             dailyWallpaper.update();
-            dailyWallpaper.start();
         }
         topBar.updateWeather();
         if (continueRow != null) continueRow.start();

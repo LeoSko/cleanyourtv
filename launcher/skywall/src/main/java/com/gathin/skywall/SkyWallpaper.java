@@ -96,7 +96,9 @@ public class SkyWallpaper extends WallpaperService {
             visible = shown;
             main.removeCallbacks(tick);
             main.removeCallbacks(frame);
-            if (shown) tick.run();
+            if (!shown) return;
+            if (controller != null) controller.resume();
+            tick.run();
         }
 
         @Override

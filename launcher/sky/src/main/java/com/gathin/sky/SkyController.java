@@ -15,7 +15,7 @@ import java.util.concurrent.Executors;
 
 /**
  * Keeps one live sky up to date for a host (the TV launcher's Home, the phone wallpaper): the sky pack
- * of the current picture from the bridge (hourly), the weather (every 10 minutes while a pack is there)
+ * of the current picture from the bridge (every 5 minutes), the weather (every 10 minutes while a pack is there)
  * and a new frame from SkyRenderer every minute. The host gives the surface size, says which picture
  * is on screen, calls {@link #update} once a minute while it is visible, and draws {@link #renderer}.
  *
@@ -30,7 +30,10 @@ public final class SkyController {
 
     private static final String TAG = "SkyController";
     private static final long WEATHER_MS = 10 * 60_000L;
-    private static final long PACK_MS = 60 * 60_000L;
+    /** index.json is a few bytes: a new pack shows within minutes of its upload. */
+    private static final long PACK_MS = 5 * 60_000L;
+    /** On a resume, a look at the index older than this one is repeated at once. */
+    private static final long RESUME_PACK_MS = 60_000L;
     /** The reading a weather override edits when no real one came in yet. */
     private static final OpenMeteo.Current MILD = new OpenMeteo.Current(18, 0, true, 0, 0, 0, 0, 0, 50_000);
 
@@ -109,9 +112,17 @@ public final class SkyController {
     /** Once a minute while visible: a new frame, and the weather and the pack when they are due. */
     public void update() {
         long now = System.currentTimeMillis();
-        if (pack != null && !weatherLoading && now - weatherAt >= WEATHER_MS) fetchWeather();
+        if (weatherDue(now)) fetchWeather();
         if (!syncing && !id.isEmpty() && now - packAt >= PACK_MS) syncPack(now);
         compose();
+    }
+
+    /**
+     * The host shows again (Home resumed, the wallpaper visible): the next {@link #update} looks at the pack
+     * index at once unless it did within the last minute; the weather is due anyway after 10 minutes.
+     */
+    public void resume() {
+        if (System.currentTimeMillis() - packAt > RESUME_PACK_MS) packAt = 0;
     }
 
     /**
@@ -129,6 +140,10 @@ public final class SkyController {
     public void close() {
         worker.shutdownNow();
         renderer.close();
+    }
+
+    private boolean weatherDue(long now) {
+        return pack != null && !weatherLoading && now - weatherAt >= WEATHER_MS;
     }
 
     private void compose() {
@@ -192,6 +207,8 @@ public final class SkyController {
             // The hourly look at the disk finds the same copy: keep the frame and its decoded masks.
             if (pack != null && pack.rev == loaded.rev) return;
             pack = loaded;
+            // The first pack of a picture brings its weather at once, not on the next tick.
+            if (weatherDue(System.currentTimeMillis())) fetchWeather();
             compose();
         });
     }

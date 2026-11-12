@@ -76,6 +76,7 @@ final class LiveSky {
 
     /** Home resumed: animation and the debug broadcast on. */
     void start() {
+        controller.resume();
         view.setRunning(true);
         if (registered) return;
         IntentFilter filter = new IntentFilter(ACTION_DEBUG);
