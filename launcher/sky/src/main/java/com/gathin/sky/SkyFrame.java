@@ -85,7 +85,7 @@ final class SkyFrame {
         if (!drawPicture(canvas, blend.from, 255)) return null;
         if (blend.t > 0.01f && !drawPicture(canvas, blend.to, Math.round(blend.t * 255))) return null;
         drawGrade(canvas);
-        float dim = fx.overcast ? 0.3f : fx.clouds * 0.15f;
+        float dim = SkyModel.dim(fx, sun.alt);
         if (dim > 0) canvas.drawColor(Math.round(dim * 255) << 24);
         drawBodies(canvas, jd, lat, lon, fx);
         bodies.stars(stars, projection, jd, lat, lon, sun.alt, fx, sky);

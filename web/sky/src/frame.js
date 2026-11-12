@@ -124,7 +124,7 @@ export class SkyFrame {
     this.drawPicture(ctx, from, 1);
     if (to) this.drawPicture(ctx, to, blend.t);
     this.drawGrade(ctx, glow);
-    const dim = fx.overcast ? 0.3 : fx.clouds * 0.15;
+    const dim = SkyModel.dim(fx, sun.alt);
     if (dim > 0) {
       ctx.fillStyle = `rgba(0,0,0,${dim})`;
       ctx.fillRect(0, 0, this.width, this.height);

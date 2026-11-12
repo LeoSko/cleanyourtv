@@ -26,6 +26,16 @@ export function blend(sunAlt, morning) {
   return { from: 'night', to: 'night', t: 0 };
 }
 
+// Full night darkens the picture by this share: a night photo is brighter than the eye's night.
+export const NIGHT_DIM = 0.45;
+
+// The black veil over the picture, 0 to 1: clouds dull it, night darkens it from -6 to -18 degrees.
+export function dim(fx, sunAlt) {
+  const weather = fx.overcast ? 0.3 : fx.clouds * 0.15;
+  const night = NIGHT_DIM * Math.max(0, Math.min(1, (-6 - sunAlt) / 12));
+  return 1 - (1 - weather) * (1 - night);
+}
+
 export const limitingMagnitude = (sunAlt) => (sunAlt > -2 ? -6 : Math.min(4.5, -4 + (-2 - sunAlt) * 0.85));
 
 // The centre crop {l, t, r, b} (fractions of the picture) that fills a width x height surface.

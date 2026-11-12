@@ -142,6 +142,16 @@ function blend(sunAlt, morning) {
   return { from: 'night', to: 'night', t: 0 };
 }
 
+// Full night darkens the picture by this share: a night photo is brighter than the eye's night.
+const NIGHT_DIM = 0.45;
+
+// The black veil over the picture, 0 to 1: clouds dull it, night darkens it from -6 to -18 degrees.
+function dim(fx, sunAlt) {
+  const weather = fx.overcast ? 0.3 : fx.clouds * 0.15;
+  const night = NIGHT_DIM * Math.max(0, Math.min(1, (-6 - sunAlt) / 12));
+  return 1 - (1 - weather) * (1 - night);
+}
+
 const limitingMagnitude = (sunAlt) => (sunAlt > -2 ? -6 : Math.min(4.5, -4 + (-2 - sunAlt) * 0.85));
 
 // The centre crop {l, t, r, b} (fractions of the picture) that fills a width x height surface.
@@ -236,7 +246,7 @@ function radial(ctx, x, y, r, color, stops) {
   return g;
 }
 
-return { CALM, lerpColor, rgba, blend, limitingMagnitude, crop, projection, effects, animated, seeded, layer, radial };
+return { CALM, lerpColor, rgba, blend, NIGHT_DIM, dim, limitingMagnitude, crop, projection, effects, animated, seeded, layer, radial };
 })();
 
 const m_planets = (() => {
@@ -664,7 +674,7 @@ class SkyFrame {
     this.drawPicture(ctx, from, 1);
     if (to) this.drawPicture(ctx, to, blend.t);
     this.drawGrade(ctx, glow);
-    const dim = fx.overcast ? 0.3 : fx.clouds * 0.15;
+    const dim = SkyModel.dim(fx, sun.alt);
     if (dim > 0) {
       ctx.fillStyle = `rgba(0,0,0,${dim})`;
       ctx.fillRect(0, 0, this.width, this.height);
