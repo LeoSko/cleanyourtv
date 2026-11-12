@@ -86,6 +86,21 @@ Open-Meteo current values every 10 minutes: `weather_code`, `cloud_cover`, `prec
 - Home PC (2 x 4K monitors) and work PC: a web page in Lively Wallpaper, which pauses it while a full-screen
   app or a game runs. Home PC facing 270, work PC facing 90.
 
+### PC web page
+
+`web/sky/index.html` is the same renderer in one self-contained page (Canvas 2D). `web/sky/build.py` makes it
+from the modules in `web/sky/src` and the star catalog; run it after a change and commit both. The server
+serves it at `/api/tv/device/sky/web/index.html?token=T&facing=270`, so every route below is relative to it.
+
+- URL parameters: `token` (required), `facing` (default 180), `lat`, `lon` (default Limassol), and the debug
+  overrides `time=2026-11-12T19:30` (local time), `code=<WMO code>`, `clouds=<0-100>`.
+- All screens show the same pack: `GET /api/tv/device/sky/current?token=` gives `{"id"}`, read every 30
+  seconds; without it, the first id of the index's `order`, else the first pack. A new id crossfades in.
+- A double click on the desktop (Lively forwards the mouse) sends `POST /api/tv/device/sky/next?token=`
+  and shows the returned `{"id"}` at once.
+- The index every 5 minutes, the weather every 10, a new frame every minute. The `_4k` pictures load when
+  the screen is wider than 2000 device pixels.
+
 ## Cost on the projector
 
 The static layers (blended picture, sky bodies, stars) compose into one bitmap once a minute. Only the

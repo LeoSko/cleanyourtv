@@ -1,0 +1,135 @@
+// The sun, the moon, the planets and the stars: a port of SkyBodies.java and StarCatalog.java. Sizes are
+// in u, one pixel of a 1920-wide surface.
+import * as Ephemeris from './ephemeris.js';
+import * as Planets from './planets.js';
+import * as SkyModel from './model.js';
+import { radial } from './model.js';
+
+// build.py puts launcher/sky/src/main/assets/stars.csv here (Yale Bright Star Catalogue, V/50, to V 4.5).
+const STARS_CSV = /*STARS*/'';
+
+const ONE_PX_SCALE = 1920 / 180;
+const PLANET_COLORS = [0xfff4e0, 0xfffff0, 0xffc09a, 0xfff0d8, 0xffe8b8];
+const WHITE_BV = 0.6;
+
+const catalog = (() => {
+  const rows = STARS_CSV.split('\n').filter((line) => line && !line.startsWith('#')).map((l) => l.split(','));
+  const pick = (i, empty) => Float32Array.from(rows, (r) => (r[i] === '' ? empty : parseFloat(r[i])));
+  return { ra: pick(0, 0), dec: pick(1, 0), magnitude: pick(2, 9), colorIndex: pick(3, WHITE_BV), size: rows.length };
+})();
+
+// Star colour from B-V: blue-white under 0, white near 0.4, yellow near 1, orange over 1.4.
+function tint(bv) {
+  const lerp = SkyModel.lerpColor;
+  if (bv < 0) return lerp(0xb4c8ff, 0xe6eeff, (bv + 0.4) / 0.4);
+  if (bv < 0.5) return lerp(0xe6eeff, 0xffffff, bv / 0.5);
+  if (bv < 1) return lerp(0xffffff, 0xffebc4, (bv - 0.5) / 0.5);
+  return lerp(0xffebc4, 0xffc890, (bv - 1) / 0.6);
+}
+
+// 0 at the limiting magnitude, 1 a magnitude and a half brighter.
+const visibility = (limit, magnitude) => Math.max(0, Math.min(1, (limit - magnitude) / 1.5));
+// 1080p pixels: Sirius about 3, a magnitude 4 star under 1.
+const pointRadius = (magnitude) => Math.max(0.7, 2.4 - 0.4 * magnitude);
+export const unit = (p) => p.scale / ONE_PX_SCALE;
+
+function disc(ctx, x, y, r, style) {
+  ctx.fillStyle = style;
+  ctx.beginPath();
+  ctx.arc(x, y, Math.max(0.01, r), 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawSun(ctx, p, sun, through) {
+  const u = unit(p);
+  const x = p.x(sun.az), y = p.y(sun.alt);
+  const glow = 90 * u;
+  if (x < -glow || x > p.width + glow || y > p.height + glow) return;
+  // Warmer and redder as it nears the horizon.
+  const color = SkyModel.lerpColor(0xff8a3c, 0xfff2c8, Math.max(0, Math.min(1, sun.alt / 12)));
+  disc(ctx, x, y, glow, radial(ctx, x, y, glow, color, [[0, 0.75 * through], [0.25, 0.25 * through], [1, 0]]));
+  disc(ctx, x, y, 11 * u, SkyModel.rgba(SkyModel.lerpColor(color, 0xffffff, 0.6), through));
+}
+
+// The lit part of a disc with the bright limb toward +x; the terminator is a half ellipse whose width runs
+// from r (new) through 0 (half) to -r (full).
+function litPart(ctx, r, lit) {
+  const e = 1 - 2 * lit;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, -Math.PI / 2, Math.PI / 2, false);
+  ctx.ellipse(0, 0, Math.max(0.01, Math.abs(e) * r), r, 0, Math.PI / 2, -Math.PI / 2, e > 0);
+  ctx.closePath();
+}
+
+// sky: {place: {jd, lat, lon}, sunEq, sunAlt, through}.
+function drawMoon(ctx, p, sky) {
+  const { jd, lat, lon } = sky.place;
+  const moonEq = Ephemeris.moon(jd);
+  const moon = Ephemeris.topocentric(Ephemeris.horizontal(moonEq, jd, lat, lon), moonEq);
+  const r = 10 * unit(p);
+  if (!p.shows(moon, r)) return;
+  // A pale disc in the daylight, full strength once the sun is down.
+  const alpha = (sky.sunAlt > 0 ? 0.55 : 1) * sky.through;
+  const x = p.x(moon.az), y = p.y(moon.alt);
+  const lit = Ephemeris.illumination(moonEq, sky.sunEq);
+  disc(ctx, x, y, r * 5, radial(ctx, x, y, r * 5, 0xdde4f0, [[0, 0.35 * lit * alpha], [1, 0]]));
+  disc(ctx, x, y, r, SkyModel.rgba(0x3a4050, 0.5 * alpha));   // earthshine on the dark side
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(Ephemeris.brightLimbOnScreen(moonEq, sky.sunEq, jd, lat, lon));
+  ctx.fillStyle = SkyModel.rgba(0xf4f1e6, alpha);
+  litPart(ctx, r, lit);
+  ctx.fill();
+  ctx.restore();
+}
+
+// Sun, moon and planets in surface coordinates; place is {jd, lat, lon}. The caller masks by the sky.
+export function draw(ctx, p, place, fx) {
+  if (fx.overcast) return;
+  const { jd, lat, lon } = place;
+  const through = 1 - fx.clouds * 0.7;
+  const sunEq = Ephemeris.sun(jd);
+  const sun = Ephemeris.horizontal(sunEq, jd, lat, lon);
+  if (sun.alt > -1) drawSun(ctx, p, sun, through);
+  drawMoon(ctx, p, { place, sunEq, sunAlt: sun.alt, through });
+  const limit = SkyModel.limitingMagnitude(sun.alt);
+  Planets.at(jd).forEach((planet, i) => {
+    const at = Ephemeris.horizontal(planet.place, jd, lat, lon);
+    const alpha = visibility(limit, planet.magnitude) * through;
+    if (alpha <= 0 || !p.shows(at, 0)) return;
+    disc(ctx, p.x(at.az), p.y(at.alt), pointRadius(planet.magnitude) * unit(p), SkyModel.rgba(PLANET_COLORS[i], alpha));
+  });
+}
+
+// The stars above the land this minute: [{x, y, r, color, alpha, phase}], alpha weighted by the sky mask.
+export function stars(p, place, sunAlt, fx, sky) {
+  const out = [];
+  if (sunAlt > -6 || fx.overcast) return out;
+  const limit = SkyModel.limitingMagnitude(sunAlt);
+  const through = 1 - fx.clouds * 0.85;
+  const u = unit(p);
+  for (let i = 0; i < catalog.size; i++) {
+    let alpha = visibility(limit, catalog.magnitude[i]) * through;
+    if (alpha <= 0) continue;
+    const eq = Ephemeris.precess(catalog.ra[i], catalog.dec[i], place.jd);
+    const at = Ephemeris.horizontal(eq, place.jd, place.lat, place.lon);
+    if (!p.shows(at, 0)) continue;
+    const x = p.x(at.az), y = p.y(at.alt);
+    alpha *= sky.at(x, y, p.width, p.height);
+    if (alpha < 0.05) continue;
+    out.push({
+      x, y, r: pointRadius(catalog.magnitude[i]) * u * 0.8, alpha,
+      color: tint(catalog.colorIndex[i]), phase: (i * 0.618034) % 1,
+    });
+  }
+  return out;
+}
+
+// A slow twinkle: each star breathes between 70 and 100 percent at its own pace.
+export function twinkle(ctx, list, millis) {
+  const t = millis / 1000;
+  for (const s of list) {
+    const k = 0.85 + 0.15 * Math.sin(t * (1.3 + s.phase * 0.4) + s.phase * 6.3);
+    disc(ctx, s.x, s.y, s.r, SkyModel.rgba(s.color, s.alpha * k));
+  }
+}

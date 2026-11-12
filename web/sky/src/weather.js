@@ -1,0 +1,176 @@
+// The moving part of the live sky, drawn every frame over the static picture: a port of WeatherLayer.java.
+import * as SkyModel from './model.js';
+import * as Twilight from './twilight.js';
+import { unit } from './bodies.js';
+import { layer, radial, seeded } from './model.js';
+import { RainLayer, tinted } from './rain.js';
+import { GlassDrops } from './glass.js';
+
+const MAX_PARTICLES = 350;
+
+// Soft blobs on a 512x256 texture that wraps left to right, so the tiles join without a seam.
+function cloudTexture() {
+  const { canvas, ctx } = layer(512, 256);
+  const r = seeded(11);
+  for (let i = 0; i < 46; i++) {
+    const x = r() * 512, y = 40 + r() * 170, radius = 30 + r() * 70;
+    const alpha = (60 + Math.floor(r() * 90)) / 255;
+    for (let shift = -512; shift <= 512; shift += 512) {
+      ctx.fillStyle = radial(ctx, x + shift, y, radius, 0, [[0, alpha], [1, 0]]);
+      ctx.beginPath();
+      ctx.arc(x + shift, y, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  return canvas;
+}
+
+// The clouds' underside lit near the sun's x in the twilight; null when there is no glow to catch.
+function underside(frame, shown, clouds) {
+  const alpha = shown.glow.strength * Twilight.cloudCatch(clouds) * 0.6;
+  if (alpha <= 0.01) return null;
+  const p = frame.projection;
+  return { x: p.x(shown.sun.az), y: p.horizonY, r: 70 * p.scale, color: shown.glow.color, alpha };
+}
+
+// A flash every 6 to 20 seconds: a bright stroke and a weaker flicker after it.
+class Lightning {
+  constructor(random) {
+    this.random = random;
+    this.next = 0;
+    this.start = -1;
+  }
+
+  // The flash strength at now, 0 to 1.
+  at(now) {
+    if (this.next === 0) this.next = now + 6000 + Math.floor(this.random() * 14000);
+    if (now >= this.next) {
+      this.start = now;
+      this.next = now + 6000 + Math.floor(this.random() * 14000);
+    }
+    const age = now - this.start;
+    if (this.start < 0 || age > 450) return 0;
+    if (age < 120) return 1 - age / 120;
+    return age > 200 ? 0.5 * (1 - (age - 200) / 250) : 0;
+  }
+}
+
+export class WeatherLayer {
+  constructor() {
+    this.random = seeded(7);
+    this.rain = new RainLayer();
+    this.glass = new GlassDrops();
+    this.lightning = new Lightning(this.random);
+    this.flakes = Array.from({ length: MAX_PARTICLES }, () => ({ x: 0, y: 0, speed: 1 }));
+    this.fx = SkyModel.CALM;
+    this.texture = null;
+    this.clouds = null;
+    this.cloudGlow = null;
+    this.cloudLayer = null;
+    this.lastFrame = 0;
+    this.cloudOffset = 0;
+  }
+
+  respawn(f, frame, y) {
+    f.x = this.random() * frame.width * 1.2 - frame.width * 0.1;
+    f.y = y;
+    f.speed = 0.7 + this.random() * 0.6;
+  }
+
+  // New weather or a new minute: shown is the composed frame {canvas, sun, glow}.
+  set(effects, frame, shown, ctx) {
+    const recount = effects.snowFlakes !== this.fx.snowFlakes;
+    this.fx = effects;
+    const day = Math.max(0, Math.min(1, (shown.sun.alt + 8) / 14));
+    this.rain.set(effects.rainDrops, day);
+    this.glass.set(shown.canvas, Math.min(1, effects.rainDrops / 650), ctx);
+    if (recount) this.flakes.forEach((f) => this.respawn(f, frame, this.random() * frame.height));
+    this.cloudGlow = underside(frame, shown, effects.clouds);
+    if (effects.clouds <= 0.05) return;
+    if (!this.texture) this.texture = cloudTexture();
+    const base = SkyModel.lerpColor(0x262c3a, 0xeef0f4, day);
+    this.clouds = tinted(this.texture, Twilight.cloudColor(base, shown.glow, effects.clouds));
+  }
+
+  // The cloud texture tiled across the sky above the horizon, sliding with the wind; half resolution.
+  drawClouds(ctx, frame, dt, u) {
+    const { width, height, projection: p } = frame;
+    const band = Math.max(1, Math.min(height, p.horizonY * 1.05));
+    const tile = width * 0.8;
+    // At least a slow drift: a dead-still cloud reads as part of the picture.
+    const drift = this.fx.windDx === 0 ? 2 * u : this.fx.windDx * p.scale;
+    this.cloudOffset = (((this.cloudOffset + drift * dt) % tile) + tile) % tile;
+    if (!this.cloudLayer || this.cloudLayer.canvas.width !== Math.round(width / 2)) {
+      this.cloudLayer = layer(width / 2, height / 2);
+    }
+    const c = this.cloudLayer.ctx, lw = this.cloudLayer.canvas.width, lh = this.cloudLayer.canvas.height;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, lw, lh);
+    c.setTransform(lw / width, 0, 0, lh / height, 0, 0);
+    c.globalAlpha = this.fx.clouds * 0.85;
+    for (let x = this.cloudOffset - tile; x < width; x += tile) c.drawImage(this.clouds, x, 0, tile, band);
+    c.globalAlpha = 1;
+    const g = this.cloudGlow;
+    if (g) {
+      c.globalCompositeOperation = 'source-atop';
+      c.fillStyle = radial(c, g.x, g.y, g.r, g.color, [[0, g.alpha], [1, 0]]);
+      c.fillRect(0, 0, width, band);
+    }
+    c.globalCompositeOperation = 'destination-in';
+    frame.sky.draw(c, width, height);
+    c.globalCompositeOperation = 'source-over';
+    ctx.drawImage(this.cloudLayer.canvas, 0, 0, width, height);
+  }
+
+  drawSnow(ctx, frame, now, motion) {
+    const { u, dt } = motion;
+    const wind = this.fx.windDx * frame.projection.scale * 0.5;
+    const n = Math.min(this.fx.snowFlakes, MAX_PARTICLES);
+    ctx.fillStyle = 'rgba(255,255,255,0.816)';
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const f = this.flakes[i];
+      f.y += f.speed * 90 * u * dt;
+      f.x += (wind + Math.sin(now / 900 + i) * 18 * u) * dt;
+      if (f.y > frame.height || f.x < -10 || f.x > frame.width + 10) this.respawn(f, frame, -5);
+      const r = (1.2 + f.speed) * u;
+      ctx.moveTo(f.x + r, f.y);
+      ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
+    }
+    ctx.fill();
+  }
+
+  drawFog(ctx, frame, now) {
+    // A slow breath keeps a thick fog from looking like a printed overlay.
+    const breath = 0.9 + 0.1 * Math.sin(now / 7000);
+    ctx.globalAlpha = Math.min(1, this.fx.fog) * 210 / 255 * breath;
+    frame.fog.draw(ctx, frame.width, frame.height);
+    ctx.globalAlpha = 1;
+  }
+
+  draw(ctx, frame, now) {
+    const fx = this.fx;
+    const dt = this.lastFrame === 0 ? 0 : Math.min(0.25, (now - this.lastFrame) / 1000);
+    this.lastFrame = now;
+    const u = unit(frame.projection);
+    if (fx.fog > 0) this.drawFog(ctx, frame, now);
+    if (fx.clouds > 0.05 && this.clouds) this.drawClouds(ctx, frame, dt, u);
+    const flash = fx.storm ? this.lightning.at(now) : 0;
+    const motion = { u, dt, flash, slant: fx.windDx * frame.projection.scale / (1400 * u) + 0.05 };
+    if (fx.rainDrops > 0) {
+      this.rain.draw(ctx, frame, now, motion);
+      this.glass.draw(ctx, frame, now, motion);
+    }
+    if (fx.snowFlakes > 0) this.drawSnow(ctx, frame, now, motion);
+    if (flash > 0) {
+      ctx.fillStyle = SkyModel.rgba(0xf4f6ff, flash * 0.55);
+      ctx.fillRect(0, 0, frame.width, frame.height);
+    }
+  }
+
+  // Milliseconds until the next frame; 0 when nothing moves.
+  frameDelay(twinkle) {
+    if (SkyModel.animated(this.fx)) return 40;
+    return twinkle ? 250 : 0;
+  }
+}
