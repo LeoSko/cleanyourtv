@@ -1,0 +1,87 @@
+"""Masks and alignment for a sky pack (docs/live-sky.md): the sky mask, the depth map, the horizon,
+and the warp of each AI variant onto the original, so a pixel is the same place in every picture."""
+
+import cv2
+import numpy as np
+import torch
+from PIL import Image
+from transformers import pipeline
+
+MASK_SIZE = (960, 540)
+# ADE20K has a "sky" class; the SegFormer B5 checkpoint is open and small enough to share the GPU.
+SEGMENTER = "nvidia/segformer-b5-finetuned-ade-640-640"
+DEPTH = "depth-anything/Depth-Anything-V2-Small-hf"
+
+
+def _device():
+    return 0 if torch.cuda.is_available() else -1
+
+
+def sky_mask(day: Image.Image) -> np.ndarray:
+    """8-bit sky mask at MASK_SIZE, 255 for sky, with a soft edge."""
+    segment = pipeline("image-segmentation", model=SEGMENTER, device=_device())
+    small = day.resize(MASK_SIZE, Image.LANCZOS)
+    sky = next((s["mask"] for s in segment(small) if s["label"] == "sky"), None)
+    if sky is None:
+        return np.zeros(MASK_SIZE[::-1], np.uint8)
+    mask = np.asarray(sky, np.uint8)
+    return cv2.GaussianBlur(mask, (0, 0), 1.5)
+
+
+def depth_map(day: Image.Image, sky: np.ndarray) -> np.ndarray:
+    """8-bit depth at MASK_SIZE: 255 is near, 0 far; the sky is 0."""
+    estimate = pipeline("depth-estimation", model=DEPTH, device=_device())
+    rel = np.asarray(
+        estimate(day.resize(MASK_SIZE, Image.LANCZOS))["depth"], np.float32
+    )
+    rel = (rel - rel.min()) / max(float(np.ptp(rel)), 1e-6)
+    return (rel * 255 * (1 - sky / 255.0)).astype(np.uint8)
+
+
+def horizon(sky: np.ndarray) -> float:
+    """The horizon as a fraction of the height: the median of the lowest sky row in each column with sky."""
+    rows = np.arange(sky.shape[0])[:, None]
+    has = (sky > 127).any(axis=0)
+    if not has.any():
+        return 0.0
+    lowest = np.where(sky > 127, rows, -1).max(axis=0)[has]
+    return float(np.median(lowest) + 1) / sky.shape[0]
+
+
+def _edges(image: np.ndarray) -> np.ndarray:
+    """Gradient magnitude of the local-contrast-normalized gray image: about the same by day and by night."""
+    gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    mean = cv2.GaussianBlur(gray, (0, 0), 8)
+    std = np.sqrt(cv2.GaussianBlur((gray - mean) ** 2, (0, 0), 8)) + 4
+    norm = (gray - mean) / std
+    gx = cv2.Sobel(norm, cv2.CV_32F, 1, 0)
+    gy = cv2.Sobel(norm, cv2.CV_32F, 0, 1)
+    return cv2.GaussianBlur(cv2.magnitude(gx, gy), (0, 0), 1.0)
+
+
+def align(variant: np.ndarray, day: np.ndarray) -> tuple[np.ndarray, float]:
+    """Warps the variant onto day (same size RGB arrays) with an ECC homography on edge maps.
+
+    Returns the warped variant and the ECC score (1 is a perfect match). A failed fit returns the
+    variant only resized: the model kept the framing well enough, or the night is too dark to match.
+    """
+    height, width = day.shape[:2]
+    variant = cv2.resize(variant, (width, height), interpolation=cv2.INTER_LANCZOS4)
+    scale = 960 / width
+    small = (960, round(height * scale))
+    a = _edges(cv2.resize(day, small, interpolation=cv2.INTER_AREA))
+    b = _edges(cv2.resize(variant, small, interpolation=cv2.INTER_AREA))
+    warp = np.eye(3, dtype=np.float32)
+    criteria = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 200, 1e-6)
+    try:
+        score, warp = cv2.findTransformECC(
+            a, b, warp, cv2.MOTION_HOMOGRAPHY, criteria, None, 5
+        )
+    except cv2.error:
+        return variant, 0.0
+    to_full = np.diag([1 / scale, 1 / scale, 1]).astype(np.float32)
+    full = to_full @ warp @ np.linalg.inv(to_full)
+    flags = cv2.INTER_LANCZOS4 | cv2.WARP_INVERSE_MAP
+    return cv2.warpPerspective(
+        variant, full, (width, height), flags=flags, borderMode=cv2.BORDER_REFLECT
+    ), float(score)

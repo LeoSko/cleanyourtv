@@ -1,0 +1,227 @@
+"""Time-of-day edits of one picture with P-H3-Image on the home PC's ComfyUI (docs/live-sky.md).
+
+ComfyUI runs on Windows (E:\\git\\ComfyUI_windows_portable); this module starts it for a batch, sends one
+graph per edit over its HTTP API and stops it again, so its VRAM is free for games between runs.
+"""
+
+import json
+import os
+import subprocess
+import time
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+
+PORTABLE = Path(os.getenv("SKY_COMFY_DIR", "/mnt/e/git/ComfyUI_windows_portable"))
+PORT = 8188
+# The 8-step grid from PrunaAI/P-H3-Image-Comfy workflows/p-h3-image_edit.json.
+SIGMAS = (
+    "1.0, 0.984753, 0.967905, 0.951688, 0.925372, 0.881923, 0.810083, 0.528718, 0.0"
+)
+KEEP = (
+    " Keep every object, the framing, the camera position and the composition exactly as they are."
+    " No sun disc, no moon and no stars in the sky."
+)
+# The launcher draws the real sun, moon and stars: the variants only carry the light and the mood.
+PROMPTS = {
+    "dawn": "Edit <Picture 1>. The same photograph at sunrise. The sun is just below the left edge of the"
+    " frame, so warm golden light comes from the left and long soft shadows fall to the right. The sky"
+    " is pale pink and orange near the horizon." + KEEP,
+    "dusk": "Edit <Picture 1>. The same photograph at sunset. The sun is just below the right edge of the"
+    " frame, so warm orange light comes from the right and long shadows fall to the left. The sky glows"
+    " orange and red near the horizon." + KEEP,
+    "blue": "Edit <Picture 1>. The same photograph at blue hour, twenty minutes after sunset. Deep blue sky"
+    " with a faint warm glow at the horizon, cool blue shading, and street lights and windows that just"
+    " came on, where the scene has them." + KEEP,
+    "night": "Edit <Picture 1>. The same photograph late at night. Dark navy sky, cool dim shading, and"
+    " warm lit windows, street lights and lamps where the scene has them. Unlit nature stays dark."
+    + KEEP,
+}
+
+
+def host() -> str:
+    """The Windows host as WSL (NAT) sees it: the default gateway."""
+    route = subprocess.run(
+        ["ip", "route"], capture_output=True, text=True, check=True
+    ).stdout
+    return next(
+        line.split()[2] for line in route.splitlines() if line.startswith("default")
+    )
+
+
+class Comfy:
+    def __init__(self):
+        self.base = f"http://{host()}:{PORT}"
+        self.proc = None
+
+    def __enter__(self):
+        if not self._up():
+            cmd = (
+                f"set PYTHONUTF8=1&& cd /d {self._win(PORTABLE)} && python_embeded\\python.exe -s ComfyUI\\main.py"
+                f" --listen 0.0.0.0 --port {PORT} --disable-auto-launch"
+            )
+            self.proc = subprocess.Popen(
+                ["cmd.exe", "/c", cmd],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            deadline = time.time() + 300
+            while not self._up():
+                if time.time() > deadline:
+                    raise RuntimeError("ComfyUI did not start in 5 min")
+                time.sleep(3)
+        return self
+
+    def __exit__(self, *_exc):
+        if self.proc is not None:
+            # cmd.exe's child keeps running when cmd dies: stop the server by its port.
+            stop = (
+                f"Get-NetTCPConnection -LocalPort {PORT} -State Listen"
+                " | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }"
+            )
+            subprocess.run(
+                ["powershell.exe", "-NoProfile", "-Command", stop],
+                capture_output=True,
+                check=False,
+            )
+
+    @staticmethod
+    def _win(path: Path) -> str:
+        return subprocess.run(
+            ["wslpath", "-w", str(path)], capture_output=True, text=True, check=True
+        ).stdout.strip()
+
+    def _up(self) -> bool:
+        try:
+            urllib.request.urlopen(self.base + "/system_stats", timeout=3).read()
+            return True
+        except OSError:
+            return False
+
+    def _json(self, path: str, body=None):
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(
+            self.base + path, data=data, headers={"Content-Type": "application/json"}
+        )
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.loads(r.read())
+
+    def upload(self, image: Path) -> str:
+        boundary = uuid.uuid4().hex
+        body = (
+            (
+                f'--{boundary}\r\nContent-Disposition: form-data; name="overwrite"\r\n\r\ntrue\r\n'
+                f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="{image.name}"\r\n'
+                "Content-Type: image/jpeg\r\n\r\n"
+            ).encode()
+            + image.read_bytes()
+            + f"\r\n--{boundary}--\r\n".encode()
+        )
+        req = urllib.request.Request(
+            self.base + "/upload/image",
+            data=body,
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+        )
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.loads(r.read())["name"]
+
+    def edit(self, uploaded: str, prompt: str, seed: int, megapixels: float) -> bytes:
+        """Runs one edit and returns the PNG bytes."""
+        queued = self._json(
+            "/prompt", {"prompt": graph(uploaded, prompt, seed, megapixels)}
+        )["prompt_id"]
+        deadline = time.time() + 900
+        while time.time() < deadline:
+            done = self._json(f"/history/{queued}").get(queued)
+            if done:
+                if done["status"].get("status_str") == "error":
+                    raise RuntimeError(f"ComfyUI edit failed: {done['status']}")
+                out = next(iter(done["outputs"].values()))["images"][0]
+                query = urllib.parse.urlencode(
+                    {k: out[k] for k in ("filename", "subfolder", "type")}
+                )
+                with urllib.request.urlopen(
+                    f"{self.base}/view?{query}", timeout=60
+                ) as r:
+                    return r.read()
+            time.sleep(2)
+        raise RuntimeError("ComfyUI edit took over 15 min")
+
+
+def graph(uploaded: str, prompt: str, seed: int, megapixels: float) -> dict:
+    """The workflow of p-h3-image_edit.json without the prompt upsampler, in ComfyUI's API format."""
+    return {
+        "load": {"class_type": "LoadImage", "inputs": {"image": uploaded}},
+        "scale": {
+            "class_type": "ImageScaleToTotalPixels",
+            "inputs": {
+                "image": ["load", 0],
+                "upscale_method": "lanczos",
+                "megapixels": megapixels,
+                "resolution_steps": 32,
+            },
+        },
+        "unet": {
+            "class_type": "UNETLoader",
+            "inputs": {
+                "unet_name": "p-h3-image_w4a8.safetensors",
+                "weight_dtype": "default",
+            },
+        },
+        "shift": {
+            "class_type": "MiniMaxH3SigmaShift",
+            "inputs": {"model": ["unet", 0], "shift_video": 1.0, "shift_audio": 1.0},
+        },
+        "clip": {
+            "class_type": "CLIPLoader",
+            "inputs": {
+                "clip_name": "p-h3-image_text_encoder_w4a8.safetensors",
+                "type": "minimax",
+                "device": "default",
+            },
+        },
+        "vae": {
+            "class_type": "VAELoader",
+            "inputs": {"vae_name": "p-h3-image_vae_int8_convrot.safetensors"},
+        },
+        "cond": {
+            "class_type": "PH3ImageConditioning",
+            "inputs": {
+                "clip": ["clip", 0],
+                "vae": ["vae", 0],
+                "images.image_1": ["scale", 0],
+                "prompt": prompt,
+                "width": 0,
+                "height": 0,
+            },
+        },
+        "guider": {
+            "class_type": "BasicGuider",
+            "inputs": {"model": ["shift", 0], "conditioning": ["cond", 0]},
+        },
+        "noise": {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}},
+        "sampler": {
+            "class_type": "KSamplerSelect",
+            "inputs": {"sampler_name": "euler"},
+        },
+        "sigmas": {"class_type": "ManualSigmas", "inputs": {"sigmas": SIGMAS}},
+        "run": {
+            "class_type": "SamplerCustomAdvanced",
+            "inputs": {
+                "noise": ["noise", 0],
+                "guider": ["guider", 0],
+                "sampler": ["sampler", 0],
+                "sigmas": ["sigmas", 0],
+                "latent_image": ["cond", 1],
+            },
+        },
+        "decode": {
+            "class_type": "VAEDecode",
+            "inputs": {"samples": ["run", 0], "vae": ["vae", 0]},
+        },
+        "save": {
+            "class_type": "SaveImage",
+            "inputs": {"images": ["decode", 0], "filename_prefix": "sky"},
+        },
+    }

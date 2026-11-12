@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Makes and publishes the live-sky packs for the Bing pictures the launcher can show (docs/live-sky.md).
+
+Run on the home PC (hourly timer; a picture already done is skipped):
+    tools/sky/.venv/bin/python tools/sky/make_packs.py            # all new pictures, then upload
+    tools/sky/.venv/bin/python tools/sky/make_packs.py --only BrownSloth --no-upload
+It yields to games: with a game running (ollama-gate's yield file) it stops before the next edit.
+"""
+
+import argparse
+import io
+import json
+import os
+import subprocess
+import sys
+import urllib.request
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import comfy
+import layers
+
+ARCHIVE = "https://www.bing.com/HPImageArchive.aspx?format=js&n=8&idx=0&mkt=en-US"
+WORK = Path(os.getenv("SKY_WORK_DIR", Path.home() / ".cache/cleanyourtv-sky"))
+HOST = os.getenv("TV_PUBLISH_HOST", "root@80.241.209.41")
+REMOTE = os.getenv("TV_PUBLISH_DIR", "/opt/tg-intel/data/tv") + "/sky"
+YIELD = (
+    Path(os.getenv("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "ollama-gate.yield"
+)
+FULL = (3840, 2160)
+SCREEN = (1920, 1080)
+EDIT_MEGAPIXELS = 8.0
+
+
+def picture_id(urlbase: str) -> str:
+    """The launcher's DailyWallpaper.id: "/th?id=OHR.BrownSloth_EN-US6816754257" to "BrownSloth"."""
+    name = urlbase.split("OHR.", 1)[-1]
+    return name.split("_", 1)[0]
+
+
+def pictures() -> dict[str, str]:
+    with urllib.request.urlopen(ARCHIVE, timeout=30) as r:
+        images = json.loads(r.read())["images"]
+    return {
+        picture_id(i["urlbase"]): "https://www.bing.com" + i["urlbase"] + "_UHD.jpg"
+        for i in images
+    }
+
+
+def game_running() -> bool:
+    try:
+        return YIELD.read_text().startswith("game:")
+    except OSError:
+        return False
+
+
+def crop_16_9(image: Image.Image) -> Image.Image:
+    w, h = image.size
+    cw, ch = min(w, h * 16 // 9), min(h, w * 9 // 16)
+    left, top = (w - cw) // 2, (h - ch) // 2
+    return image.crop((left, top, left + cw, top + ch)).resize(FULL, Image.LANCZOS)
+
+
+def save_jpg(pack: Path, name: str, rgb: np.ndarray):
+    image = Image.fromarray(rgb)
+    image.save(pack / f"{name}_4k.jpg", quality=90)
+    image.resize(SCREEN, Image.LANCZOS).save(pack / f"{name}.jpg", quality=88)
+
+
+def make(pid: str, url: str, server: comfy.Comfy) -> Path | None:
+    """Builds WORK/<pid>; None when a game started and the picture waits for the next run."""
+    pack = WORK / pid
+    pack.mkdir(parents=True, exist_ok=True)
+    source = pack / "source.jpg"
+    if not source.is_file():
+        urllib.request.urlretrieve(url, source)
+    day_image = crop_16_9(Image.open(source).convert("RGB"))
+    day = np.asarray(day_image)
+    save_jpg(pack, "day", day)
+    edit_input = pack / f"{pid}_edit.jpg"
+    day_image.save(edit_input, quality=95)
+    uploaded = server.upload(edit_input)
+    for seed, (name, prompt) in enumerate(comfy.PROMPTS.items(), start=1):
+        if (pack / f"{name}.jpg").is_file():
+            continue
+        if game_running():
+            print(f"{pid}: a game runs, {name} waits", flush=True)
+            return None
+        edited = np.asarray(
+            Image.open(
+                io.BytesIO(server.edit(uploaded, prompt, seed, EDIT_MEGAPIXELS))
+            ).convert("RGB")
+        )
+        aligned, score = layers.align(edited, day)
+        print(f"{pid}: {name} aligned, ECC {score:.3f}", flush=True)
+        save_jpg(pack, name, aligned)
+    sky = layers.sky_mask(day_image)
+    Image.fromarray(sky).save(pack / "sky.png")
+    Image.fromarray(layers.depth_map(day_image, sky)).save(pack / "depth.png")
+    old = pack / "scene.json"
+    rev = json.loads(old.read_text())["rev"] + 1 if old.is_file() else 1
+    old.write_text(
+        json.dumps({"id": pid, "rev": rev, "horizon": round(layers.horizon(sky), 4)})
+    )
+    return pack
+
+
+def upload(pack: Path):
+    """Copies the pack into a temp directory on contabo, renames it into place and lists it in index.json."""
+    pid = pack.name
+    files = [
+        p
+        for p in pack.iterdir()
+        if p.name in {"scene.json", "sky.png", "depth.png"}
+        or p.stem.split("_")[0] in comfy.PROMPTS.keys() | {"day"}
+    ]
+    tmp = f"{REMOTE}/.{pid}.part"
+    subprocess.run(["ssh", HOST, f"rm -rf {tmp} && mkdir -p {tmp}"], check=True)
+    subprocess.run(["scp", "-q", *map(str, files), f"{HOST}:{tmp}/"], check=True)
+    rev = json.loads((pack / "scene.json").read_text())["rev"]
+    script = (
+        "import json, os, shutil, sys\n"
+        "root, pid, rev = sys.argv[1], sys.argv[2], int(sys.argv[3])\n"
+        "shutil.rmtree(f'{root}/{pid}', ignore_errors=True)\n"
+        "os.rename(f'{root}/.{pid}.part', f'{root}/{pid}')\n"
+        "path = f'{root}/index.json'\n"
+        "index = json.load(open(path)) if os.path.exists(path) else {'packs': {}}\n"
+        "index['packs'][pid] = rev\n"
+        "open(path + '.tmp', 'w').write(json.dumps(index))\n"
+        "os.replace(path + '.tmp', path)\n"
+    )
+    subprocess.run(
+        ["ssh", HOST, "python3", "-", REMOTE, pid, str(rev)],
+        input=script,
+        text=True,
+        check=True,
+    )
+    print(f"{pid}: published rev {rev}", flush=True)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--only", help="one picture id")
+    ap.add_argument("--no-upload", action="store_true")
+    args = ap.parse_args()
+    todo = {pid: url for pid, url in pictures().items() if args.only in (None, pid)}
+    todo = {
+        pid: url
+        for pid, url in todo.items()
+        if not (WORK / pid / "scene.json").is_file() or args.only
+    }
+    if not todo or game_running():
+        return
+    with comfy.Comfy() as server:
+        for pid, url in todo.items():
+            pack = make(pid, url, server)
+            if pack is None:
+                return
+            if not args.no_upload:
+                upload(pack)
+
+
+if __name__ == "__main__":
+    main()

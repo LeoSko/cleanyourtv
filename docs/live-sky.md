@@ -1,0 +1,102 @@
+# Live sky wallpaper
+
+The Home wallpaper follows the real sky and the weather. The home PC turns each picture of the day into
+a set of aligned time-of-day variants plus masks (a "sky pack"). The launcher blends the variants by the
+real sun altitude, draws the sun, the moon, the planets and the stars at their real positions, and
+animates the live weather over it.
+
+## Sky pack
+
+One pack per picture, named by the picture id (`DailyWallpaper.id(urlbase)`, for example `BrownSloth`).
+The home PC publishes it to contabo, and tg-intel serves it to the launcher token:
+
+- `GET /api/tv/device/sky/index.json?token=` lists the ready packs: `{"packs": {"BrownSloth": 3, ...}}`.
+  The number is the pack revision; a higher one replaces the copy on the projector.
+- `GET /api/tv/device/sky/<id>/<file>?token=` returns one file of a pack.
+
+Files in a pack:
+
+| File | Size | Content |
+| --- | --- | --- |
+| `scene.json` | | `{"id", "rev", "horizon": 0.0-1.0}`: the horizon as a fraction of the height from the top |
+| `day.jpg` | 1920x1080 | The original picture, center-cropped to 16:9 |
+| `dawn.jpg` | 1920x1080 | Sun just above the horizon, warm light from the left (east) |
+| `dusk.jpg` | 1920x1080 | Sun just above the horizon, warm light from the right (west) |
+| `blue.jpg` | 1920x1080 | Blue hour: sun 4-6 degrees under the horizon, lights coming on |
+| `night.jpg` | 1920x1080 | Night: dark sky, artificial lights on, moonlight-neutral |
+| `*_4k.jpg` | 3840x2160 | The same five pictures at 4K, for the PC monitors |
+| `sky.png` | 960x540 | 8-bit gray: 255 is open sky, 0 is not sky, soft edges |
+| `depth.png` | 960x540 | 8-bit gray: 255 is near, 0 is far (the sky is 0) |
+
+All five pictures have the same geometry: the home PC warps every variant onto `day.jpg`, so a pixel is
+the same place in every file. The variants show no sun disc, no moon and no stars: the launcher draws them.
+
+## Blend by sun altitude
+
+`h` is the sun altitude in degrees. Before solar noon the warm variant is `dawn`, after it `dusk`.
+
+| `h` | Picture |
+| --- | --- |
+| above 10 | `day` |
+| 10 to 0 | `day` to warm |
+| 0 to -6 | warm to `blue` |
+| -6 to -12 | `blue` to `night` |
+| under -12 | `night` |
+
+## Sky bodies
+
+Each screen has a facing azimuth: the compass direction the viewer looks (`sky_facing`). The projector is
+on the south wall (180), the home PC desk faces west (270), the work PC desk faces east (90). Azimuth `A`
+(degrees from north, clockwise) and altitude `h` map to the screen as follows, with `W`, `H` the screen
+size, `wrap` mapping an angle to -180..180, and `d` the pixels per degree (`W / 180`, or `H / 180` on a
+portrait screen):
+
+- `x = W / 2 + wrap(A - facing) * d`: for the projector, east (90) is the left edge and west (270) the right edge.
+- `y = horizon * H - h * d`: one degree has the same size on both axes.
+
+Pictures are center-cropped to the screen aspect, so a portrait phone shows the middle of the picture.
+
+A body under the horizon or out of the screen is not drawn. Bodies draw only in the sky (`sky.png`), so
+the hills and the buildings cover them as they set.
+
+- Sun: disc and glow, when `h` is above -1.
+- Moon: disc with the real phase and the bright limb toward the sun.
+- Planets: Mercury, Venus, Mars, Jupiter, Saturn as points sized by magnitude, when the sky is dark enough.
+- Stars: the bright-star catalog to magnitude 4.5, at real positions, with a slow twinkle, when `h` is
+  under -6.
+
+Location: the launcher's `weather_location` (Limassol, 34.7030,33.0502).
+
+## Weather
+
+Open-Meteo current values every 10 minutes: `weather_code`, `cloud_cover`, `precipitation`, `rain`,
+`snowfall`, `wind_speed_10m`, `wind_direction_10m`, `visibility`, `temperature_2m`.
+
+- Clouds: drifting cloud layer in the sky, opacity from `cloud_cover`, speed and direction from the wind.
+  Overcast also hides the stars and the bodies and dims the picture.
+- Rain, drizzle, showers: falling streaks, count from `precipitation`, slant from the wind.
+- Snow: slow flakes.
+- Fog (codes 45, 48, or `visibility` under 1 km): fog layer weighted by `depth.png` (far is denser).
+- Thunderstorm (95-99): rain plus a rare flash.
+
+## Screens
+
+- Projector: the launcher (Java), facing 180.
+- Phone: an Android live wallpaper with the same Java renderer, portrait.
+- Home PC (2 x 4K monitors) and work PC: a web page in Lively Wallpaper, which pauses it while a full-screen
+  app or a game runs. Home PC facing 270, work PC facing 90.
+
+## Cost on the projector
+
+The static layers (blended picture, sky bodies, stars) compose into one bitmap once a minute. Only the
+weather layers and the star twinkle animate on top, and only while Home is on screen. Without rain, snow,
+fog or clouds the frame rate drops to a few frames per second.
+
+## Home PC pipeline
+
+`tools/sky/` runs on the home PC once a day, and only when no game runs (ollama-gate `running_game()`):
+
+1. Get the Bing archive pictures the launcher can show.
+2. For each new picture: four edits with P-H3-Image (w4a8, ComfyUI), the sky mask, the depth map, and the
+   alignment of each variant onto the original.
+3. Upload the pack to contabo.
