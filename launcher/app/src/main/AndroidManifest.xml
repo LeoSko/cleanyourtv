@@ -14,6 +14,7 @@
     <!-- SelfUpdate: installs a newer APK of this launcher from the projector bridge (FLEET-330). Granted
          once over ADB: appops set com.gathin.tvhome REQUEST_INSTALL_PACKAGES allow. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- Needed since Android 10 to read the Wi-Fi network name for the network pill. Never requested at
          runtime: build-and-install grants it with pm grant, so lint's Android 12 "ask for COARSE with
          FINE" rule does not apply here. -->

@@ -19,7 +19,8 @@ import java.security.NoSuchAlgorithmException;
 
 /**
  * Installs a newer APK of this launcher with no prompt (FLEET-330). Android 12 and newer let an app
- * update itself through PackageInstaller with USER_ACTION_NOT_REQUIRED, once it may install packages:
+ * update itself through PackageInstaller with USER_ACTION_NOT_REQUIRED: the manifest holds
+ * UPDATE_PACKAGES_WITHOUT_USER_ACTION, and the app may install packages after
  * {@code appops set com.gathin.tvhome REQUEST_INSTALL_PACKAGES allow} over ADB, one time. The system then
  * stops this process to replace it, and Home starts the new MainActivity.
  */
@@ -80,7 +81,7 @@ final class SelfUpdate {
             @Override
             public void onReceive(Context context, Intent intent) {
                 int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
-                // PENDING_USER_ACTION: the one-off appops grant is missing; nothing is shown on the TV.
+                // PENDING_USER_ACTION: the appops grant or UPDATE_PACKAGES_WITHOUT_USER_ACTION is missing.
                 Log.w(TAG, "install status " + status + ": " + intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
                 app.unregisterReceiver(this);
             }
