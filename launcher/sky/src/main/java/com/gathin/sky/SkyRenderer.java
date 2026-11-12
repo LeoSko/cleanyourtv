@@ -109,7 +109,7 @@ public final class SkyRenderer {
             shownFrame = frame;
             shown = picture;
             stars = list;
-            weather.set(fx, frame);
+            weather.set(fx, frame, picture);
         }
         if (retired != null) {
             if (retired == shownFrame) shownFrame = null;

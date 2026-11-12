@@ -2,12 +2,15 @@ package com.gathin.sky;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Shader;
 
 import java.io.File;
 import java.nio.ByteBuffer;
@@ -78,6 +81,16 @@ final class SkyMask {
     /** Stretches the map over {@code dst}; with an Xfermode in {@code paint} it masks what is under it. */
     void draw(Canvas canvas, RectF dst, Paint paint) {
         canvas.drawBitmap(bitmap, source, dst, paint);
+    }
+
+    /** The map as a shader stretched over a {@code surfaceW} x {@code surfaceH} surface, for ComposeShader masks. */
+    Shader shader(int surfaceW, int surfaceH) {
+        BitmapShader shader = new BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        Matrix matrix = new Matrix();
+        matrix.setTranslate(-source.left, -source.top);
+        matrix.postScale(surfaceW / (float) source.width(), surfaceH / (float) source.height());
+        shader.setLocalMatrix(matrix);
+        return shader;
     }
 
     /** Keeps what is under the white of the map, clears the rest (DST_IN). */

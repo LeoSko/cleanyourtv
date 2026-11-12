@@ -13,17 +13,19 @@ import java.util.Random;
 
 /**
  * The moving part of the live sky, drawn every frame over SkyFrame's static picture (docs/live-sky.md,
- * weather): drifting clouds cut by the sky mask, falling rain streaks or snow flakes, fog weighted by the
- * depth map, and the rare flash of a thunderstorm.
+ * weather): drifting clouds cut by the sky mask, rain (RainLayer, with GlassDrops on the glass) or snow
+ * flakes, fog weighted by the depth map, and the rare flash of a thunderstorm.
  *
  * Everything is a handful of primitives and three small bitmaps (the 512x256 cloud texture and the two
  * 960x540 masks), so a frame costs little even on the projector's weak GPU.
  */
 final class WeatherLayer {
-    private static final int MAX_PARTICLES = 800;
+    private static final int MAX_PARTICLES = 350;
     private static final float ONE_PX_SCALE = 1920 / 180f;
 
     private final Random random = new Random(7);
+    private final RainLayer rain = new RainLayer();
+    private final GlassDrops glass = new GlassDrops();
     private final float[] px = new float[MAX_PARTICLES];
     private final float[] py = new float[MAX_PARTICLES];
     private final float[] speed = new float[MAX_PARTICLES];
@@ -41,11 +43,16 @@ final class WeatherLayer {
     private long flashStart = -1;
 
 
-    /** New weather or a new minute: particle counts, and cloud colour by daylight and the twilight glow. */
-    void set(SkyModel.Effects effects, SkyFrame frame) {
-        boolean recount = effects.rainDrops != fx.rainDrops || effects.snowFlakes != fx.snowFlakes;
+    /**
+     * New weather or a new minute: particle counts, cloud and rain colour by daylight and the twilight
+     * glow, and {@code picture}, the frame's composed scene, for the drops on the glass.
+     */
+    void set(SkyModel.Effects effects, SkyFrame frame, Bitmap picture) {
+        boolean recount = effects.snowFlakes != fx.snowFlakes;
         fx = effects;
         float day = (float) Math.max(0, Math.min(1, (frame.sun.alt + 8) / 14));
+        rain.set(effects.rainDrops, day);
+        glass.set(picture, Math.min(1, effects.rainDrops / 650f));
         Twilight.Glow glow = frame.glow;
         cloudColor = Twilight.cloudColor(SkyModel.lerpColor(0xFF262C3A, 0xFFEEF0F4, day), glow, fx.clouds);
         cloudGlow = underside(frame, glow, fx.clouds);
@@ -70,9 +77,14 @@ final class WeatherLayer {
             bitmapPaint.setAlpha(255);
         }
         if (fx.clouds > 0.05f) drawClouds(canvas, frame, dt, u);
-        if (fx.rainDrops > 0) drawRain(canvas, frame, dt, u);
+        float flash = fx.storm ? flash(now) : 0;
+        if (fx.rainDrops > 0) {
+            float slant = fx.windDx * frame.projection.scale / (1400 * u) + 0.05f;
+            rain.draw(canvas, frame, now, u, slant, flash);
+            glass.draw(canvas, frame.width, frame.height, now, dt, u);
+        }
         if (fx.snowFlakes > 0) drawSnow(canvas, frame, dt, u, now);
-        if (fx.storm) drawFlash(canvas, now);
+        if (flash > 0) canvas.drawColor(Math.round(flash * 0.55f * 255) << 24 | 0x00F4F6FF);
     }
 
     /** The cloud texture tiled across the sky above the horizon, sliding with the wind. */
@@ -108,23 +120,6 @@ final class WeatherLayer {
         return paint;
     }
 
-    private void drawRain(Canvas canvas, SkyFrame frame, float dt, float u) {
-        float slant = fx.windDx * frame.projection.scale / (1400 * u) + 0.05f;
-        float length = 46 * u;
-        paint.setColor(0x8CD2DCE8);
-        int n = Math.min(fx.rainDrops, MAX_PARTICLES);
-        for (int i = 0; i < n; i++) {
-            float fall = speed[i] * 1400 * u * dt;
-            py[i] += fall;
-            px[i] += fall * slant;
-            if (py[i] > frame.height || px[i] < -length || px[i] > frame.width + length) respawn(i, frame, -length);
-            // Faster drops read as nearer: longer and thicker streaks give the rain some depth.
-            float near = length * (0.6f + 0.5f * speed[i]);
-            paint.setStrokeWidth((1.2f + speed[i]) * u);
-            canvas.drawLine(px[i], py[i], px[i] - near * slant, py[i] - near, paint);
-        }
-    }
-
     private void drawSnow(Canvas canvas, SkyFrame frame, float dt, float u, long now) {
         paint.setColor(0xD0FFFFFF);
         float wind = fx.windDx * frame.projection.scale * 0.5f;
@@ -137,17 +132,16 @@ final class WeatherLayer {
         }
     }
 
-    /** A flash every 6 to 20 seconds: a bright stroke and a weaker flicker after it. */
-    private void drawFlash(Canvas canvas, long now) {
+    /** A flash every 6 to 20 seconds, a bright stroke and a weaker flicker after it: its strength 0 to 1. */
+    private float flash(long now) {
         if (nextFlash == 0) nextFlash = now + 6000 + random.nextInt(14000);
         if (now >= nextFlash) {
             flashStart = now;
             nextFlash = now + 6000 + random.nextInt(14000);
         }
         long age = now - flashStart;
-        if (flashStart < 0 || age > 450) return;
-        float strength = age < 120 ? 1 - age / 120f : age > 200 ? 0.5f * (1 - (age - 200) / 250f) : 0;
-        if (strength > 0) canvas.drawColor(Math.round(strength * 0.55f * 255) << 24 | 0x00F4F6FF);
+        if (flashStart < 0 || age > 450) return 0;
+        return age < 120 ? 1 - age / 120f : age > 200 ? 0.5f * (1 - (age - 200) / 250f) : 0;
     }
 
     private void respawn(int i, SkyFrame frame, float y) {
