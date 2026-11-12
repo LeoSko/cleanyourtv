@@ -108,13 +108,17 @@ def make(pid: str, url: str, server: comfy.Comfy) -> Path | None:
     return pack
 
 
-def best_edit(server: comfy.Comfy, uploaded: str, prompt: str, seed: int, day: np.ndarray):
+def best_edit(
+    server: comfy.Comfy, uploaded: str, prompt: str, seed: int, day: np.ndarray
+):
     """The edit that keeps the framing best: up to TRIES seeds, stopping at the first with ECC >= MIN_ECC."""
     best = None
     for attempt in range(TRIES):
         edited = np.asarray(
             Image.open(
-                io.BytesIO(server.edit(uploaded, prompt, seed + 10 * attempt, EDIT_MEGAPIXELS))
+                io.BytesIO(
+                    server.edit(uploaded, prompt, seed + 10 * attempt, EDIT_MEGAPIXELS)
+                )
             ).convert("RGB")
         )
         aligned, score = layers.align(edited, day)
@@ -156,7 +160,16 @@ def upload(pack: Path, newest_first: list[str]):
         "os.replace(path + '.tmp', path)\n"
     )
     subprocess.run(
-        ["ssh", HOST, "python3", "-", REMOTE, pid, str(rev), shlex.quote(json.dumps(newest_first))],
+        [
+            "ssh",
+            HOST,
+            "python3",
+            "-",
+            REMOTE,
+            pid,
+            str(rev),
+            shlex.quote(json.dumps(newest_first)),
+        ],
         input=script,
         text=True,
         check=True,
@@ -174,7 +187,8 @@ def main():
     todo = {
         pid: url
         for pid, url in todo.items()
-        if args.only or not all((WORK / pid / f"{v}.jpg").is_file() for v in VARIANTS)
+        if args.only
+        or not all((WORK / pid / f"{v}.jpg").is_file() for v in VARIANTS)
         or not (WORK / pid / "scene.json").is_file()
     }
     if not todo or game_running():
