@@ -93,7 +93,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         root = findViewById(R.id.root);
         root.setBackgroundColor(cfg.backgroundColor);
         wallpaperPlayer = new WallpaperPlayer(this, root, cfg);
-        if (cfg.dailyWallpaper) dailyWallpaper = new DailyWallpaper(this, root);
+        if (cfg.dailyWallpaper) dailyWallpaper = new DailyWallpaper(this, root, cfg);
         sky = findViewById(R.id.sky);
         sky.setIntensity(cfg.skyIntensity);
         skin = new FestiveSkin(this, root, cfg, density);
@@ -204,7 +204,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (stats != null) stats.start();
         sky.update();
         wallpaperPlayer.start();
-        if (dailyWallpaper != null) dailyWallpaper.update();
+        if (dailyWallpaper != null) {
+            dailyWallpaper.update();
+            dailyWallpaper.start();
+        }
         topBar.updateWeather();
         if (continueRow != null) continueRow.start();
         handler.postDelayed(minuteTick, MINUTE_MS);
@@ -295,6 +298,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         reorder.end();   // Home or another app while reordering keeps the order so far
         resumed = false;
         wallpaperPlayer.stop();
+        if (dailyWallpaper != null) dailyWallpaper.stop();
         if (continueRow != null) continueRow.stop();
         shelf.pause();
         handler.removeCallbacks(minuteTick);
