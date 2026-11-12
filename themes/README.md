@@ -55,7 +55,9 @@ is ignored, and a file that doesn't parse is ignored as a whole, so a theme can 
 | `dock_opacity` | 0 to 100 | Opacity of the dock band; below 100 the wallpaper shows through (100 by default) |
 | `network_name` | bool | The network pill shows the Wi-Fi network name (`true`); `false` shows only "Wi-Fi" |
 | `weather_location` | `"lat,lon"` | Current weather from Open-Meteo under the clock, every 30 minutes; empty hides it |
+| `weather_api` | URL | Open-Meteo's forecast endpoint (`https://api.open-meteo.com/v1/forecast`), for example a self-hosted Open-Meteo |
 | `daily_wallpaper` | bool | Bing's picture of the day (UHD source) behind Home, checked hourly |
+| `sky_facing` | 0 to 359 | Compass direction a viewer of the screen looks (180, south, by default); the live sky wallpaper ([docs/live-sky.md](../docs/live-sky.md)) places the sun, the moon and the stars by it |
 | `youtube_history` | bool | Continue watching row from the YouTube account history; a tile opens the video in SmartTube at its resume point |
 | `inputs_button`, `network_button` | bool | Show the Inputs and network pills (`true`); both screens stay reachable from Settings |
 | `settings_label` | bool | The word next to the Settings cog (`true`); `false` leaves the cog alone |

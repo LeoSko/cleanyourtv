@@ -32,6 +32,7 @@ public class PhotoDream extends DreamService {
     private ObjectAnimator pan;
     private TextView weather;
     private String location = "";
+    private String api = "";
 
     private final Runnable weatherTick = new Runnable() {
         @Override
@@ -50,7 +51,9 @@ public class PhotoDream extends DreamService {
         findViewById(R.id.dreamShade).setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{0x00000000, 0x00000000, 0x33000000, 0x99000000}));
         weather = findViewById(R.id.dreamWeather);
-        location = Config.load(this).weatherLocation;
+        Config cfg = Config.load(this);
+        location = cfg.weatherLocation;
+        api = cfg.weatherApi;
         ImageView photo = findViewById(R.id.dreamPhoto);
         DisplayMetrics metrics = getResources().getDisplayMetrics();
         Bitmap bitmap = DailyWallpaper.decode(DailyWallpaper.file(this), metrics.widthPixels, metrics.heightPixels);
@@ -97,7 +100,7 @@ public class PhotoDream extends DreamService {
         worker.execute(() -> {
             String line = null;
             try {
-                line = Weather.fetch(location);
+                line = Weather.fetch(api, location);
             } catch (Exception e) {
                 Log.w(TAG, "weather: " + e);
             }

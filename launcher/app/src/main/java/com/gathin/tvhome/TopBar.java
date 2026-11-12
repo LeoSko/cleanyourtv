@@ -31,6 +31,7 @@ final class TopBar {
     private final TextView shamsiDate;
     private final TextView weather;
     private final String weatherLocation;
+    private final String weatherApi;
     private final ExecutorService weatherWorker = Executors.newSingleThreadExecutor();
     private long weatherFetched;
     private boolean weatherLoading;
@@ -55,6 +56,7 @@ final class TopBar {
         }
         weather = activity.findViewById(R.id.weather);
         weatherLocation = cfg.weatherLocation;
+        weatherApi = cfg.weatherApi;
         inputs = activity.findViewById(R.id.btnInputs);
         network = activity.findViewById(R.id.btnWifi);
         settings = activity.findViewById(R.id.btnSettings);
@@ -146,7 +148,7 @@ final class TopBar {
         weatherWorker.execute(() -> {
             String line = null;
             try {
-                line = Weather.fetch(weatherLocation);
+                line = Weather.fetch(weatherApi, weatherLocation);
             } catch (Exception e) {
                 Log.w(TAG, "weather: " + e);
             }

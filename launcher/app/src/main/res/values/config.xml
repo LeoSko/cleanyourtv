@@ -145,9 +145,18 @@
          Empty hides it; "weather_location" in a theme. -->
     <string name="weather_location" translatable="false">34.7030,33.0502</string>
 
+    <!-- Open-Meteo's forecast endpoint for that weather (no key); "weather_api" in a theme, for example a
+         self-hosted Open-Meteo. -->
+    <string name="weather_api" translatable="false">https://api.open-meteo.com/v1/forecast</string>
+
     <!-- Bing's picture of the day (UHD source, decoded at screen size) behind Home, checked hourly.
          Overrides theme wallpapers; "daily_wallpaper" in a theme. -->
     <bool name="daily_wallpaper">true</bool>
+
+    <!-- The compass direction, in degrees, a viewer of the screen looks: 180 for a screen on the south
+         wall. The live sky (docs/live-sky.md) puts the sun, the moon and the stars by it. "sky_facing"
+         in a theme. -->
+    <integer name="sky_facing">180</integer>
 
     <!-- Continue watching row from the YouTube account history; a tile opens the video in SmartTube.
          The first start shows a google.com/device sign-in code in the row; "youtube_history" in a theme. -->

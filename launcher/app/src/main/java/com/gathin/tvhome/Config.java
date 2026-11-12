@@ -96,8 +96,12 @@ final class Config {
     final boolean networkName;
     /** "latitude,longitude" for the weather line in the top bar (config.xml weather_location); empty hides it. */
     final String weatherLocation;
+    /** Open-Meteo's forecast endpoint (config.xml weather_api): a self-hosted Open-Meteo can stand in. */
+    final String weatherApi;
     /** Bing's picture of the day behind Home, new each day (config.xml daily_wallpaper). */
     final boolean dailyWallpaper;
+    /** Compass direction the screen's viewer looks, degrees (config.xml sky_facing): the live sky's projection. */
+    final int skyFacing;
     /** Continue watching row from the YouTube account history, opened in SmartTube (config.xml youtube_history). */
     final boolean youtubeHistory;
     /** Opacity of the dock band, 0 to 100 (config.xml dock_opacity); 100 is the solid band. */
@@ -117,7 +121,7 @@ final class Config {
                    int[] settingsKeycodes, boolean settingsKeyPanel, boolean wallpaperEnabled, File wallpaper, List<File> wallpapers,
                    int wallpaperRotationMinutes, int wallpaperDim, boolean overlayApplied,
                    Festival festival, int[] inputKeycodes, List<String> appKeys,
-                   boolean networkName, String weatherLocation, boolean dailyWallpaper, boolean youtubeHistory,
+                   boolean networkName, String weatherLocation, String weatherApi, boolean dailyWallpaper, int skyFacing, boolean youtubeHistory,
                    int dockOpacity, boolean inputsButton, boolean networkButton, boolean settingsLabel,
                    Map<String, String> appLabels) {
         this.appLabels = Collections.unmodifiableMap(appLabels);
@@ -127,7 +131,9 @@ final class Config {
         this.settingsLabel = settingsLabel;
         this.networkName = networkName;
         this.weatherLocation = weatherLocation;
+        this.weatherApi = weatherApi;
         this.dailyWallpaper = dailyWallpaper;
+        this.skyFacing = skyFacing;
         this.youtubeHistory = youtubeHistory;
         this.inputKeycodes = inputKeycodes;
         this.appKeys = Collections.unmodifiableList(appKeys);
@@ -173,91 +179,13 @@ final class Config {
     }
 
     static Config load(Context ctx) {
-        Resources res = ctx.getResources();
-        List<String> dock = new ArrayList<>(Arrays.asList(res.getStringArray(R.array.dock_apps)));
-        boolean fillDock = res.getBoolean(R.bool.fill_dock);
-        List<String> hidden = new ArrayList<>(Arrays.asList(res.getStringArray(R.array.hidden_apps)));
-        String liveTv = res.getString(R.string.live_tv_package).trim();
-        String liveTvAction = res.getString(R.string.live_tv_action).trim();
-        String panelService = res.getString(R.string.source_panel_service).trim();
-        String panelAction = res.getString(R.string.source_panel_action).trim();
-        String inputAction = res.getString(R.string.input_action).trim();
-        int columns = res.getInteger(R.integer.columns);
-        int rowsBelow = res.getInteger(R.integer.rows_below_dock);
-        boolean animations = res.getBoolean(R.bool.animations);
-        boolean advancedEffects = res.getBoolean(R.bool.advanced_effects);
-        boolean shamsi = res.getBoolean(R.bool.shamsi_date);
-        String greetingName = res.getString(R.string.greeting_name).trim();
-        boolean moduleCards = res.getBoolean(R.bool.module_cards);
-        boolean reducedMotion = res.getBoolean(R.bool.reduced_motion);
-        boolean dockTitle = res.getBoolean(R.bool.dock_title);
-        boolean dockRow = res.getBoolean(R.bool.dock_row);
-        boolean reorderButton = res.getBoolean(R.bool.reorder_button);
-        String vpn = res.getString(R.string.vpn_app).trim();
-        boolean homeSettings = res.getBoolean(R.bool.show_home_settings_shortcut);
-        boolean showStats = res.getBoolean(R.bool.show_stats);
-        boolean library = res.getBoolean(R.bool.app_library);
-        int background = 0xFF000000;
-        int skyIntensity = res.getInteger(R.integer.sky_intensity);
-        int[] settingsKeycodes = res.getIntArray(R.array.settings_key_keycodes);
-        boolean settingsKeyPanel = res.getBoolean(R.bool.settings_key_panel);
-        int[] inputKeycodes = res.getIntArray(R.array.input_key_keycodes);
-        List<String> appKeys = new ArrayList<>(Arrays.asList(res.getStringArray(R.array.app_keys)));
-        boolean networkName = res.getBoolean(R.bool.network_name);
-        String weatherLocation = res.getString(R.string.weather_location).trim();
-        boolean dailyWallpaper = res.getBoolean(R.bool.daily_wallpaper);
-        boolean youtubeHistory = res.getBoolean(R.bool.youtube_history);
-        int dockOpacity = res.getInteger(R.integer.dock_opacity);
-        boolean inputsButton = res.getBoolean(R.bool.inputs_button);
-        boolean networkButton = res.getBoolean(R.bool.network_button);
-        boolean settingsLabel = res.getBoolean(R.bool.settings_label);
-        List<String> appLabels = new ArrayList<>();
-        boolean applied = false;
-
         File dir = dir(ctx);
         File file = dir != null ? new File(dir, FILE_NAME) : null;
         JSONObject json = read(file);
-        if (json != null) {
-            applied = true;
-            dock = stringList(json, "dock_apps", dock);
-            fillDock = bool(json, "fill_dock", fillDock);
-            hidden = stringList(json, "hidden_apps", hidden);
-            liveTv = string(json, "live_tv_package", liveTv);
-            liveTvAction = string(json, "live_tv_action", liveTvAction);
-            panelService = string(json, "source_panel_service", panelService);
-            panelAction = string(json, "source_panel_action", panelAction);
-            inputAction = string(json, "input_action", inputAction);
-            columns = integer(json, "columns", columns, 1, 8);
-            rowsBelow = integer(json, "rows_below_dock", rowsBelow, 0, 3);
-            animations = bool(json, "animations", animations);
-            advancedEffects = bool(json, "advanced_effects", advancedEffects);
-            shamsi = bool(json, "shamsi_date", shamsi);
-            greetingName = string(json, "greeting_name", greetingName).trim();
-            moduleCards = bool(json, "module_cards", moduleCards);
-            reducedMotion = bool(json, "reduced_motion", reducedMotion);
-            dockTitle = bool(json, "dock_title", dockTitle);
-            dockRow = bool(json, "dock_row", dockRow);
-            reorderButton = bool(json, "reorder_button", reorderButton);
-            vpn = string(json, "vpn_app", vpn);
-            homeSettings = bool(json, "show_home_settings_shortcut", homeSettings);
-            showStats = bool(json, "show_stats", showStats);
-            library = bool(json, "app_library", library);
-            background = color(json, "background_color", background);
-            skyIntensity = integer(json, "sky_intensity", skyIntensity, 0, 100);
-            settingsKeycodes = intArray(json, "settings_key_keycodes", settingsKeycodes);
-            settingsKeyPanel = bool(json, "settings_key_panel", settingsKeyPanel);
-            inputKeycodes = intArray(json, "input_key_keycodes", inputKeycodes);
-            appKeys = stringList(json, "app_keys", appKeys);
-            networkName = bool(json, "network_name", networkName);
-            weatherLocation = string(json, "weather_location", weatherLocation).trim();
-            dailyWallpaper = bool(json, "daily_wallpaper", dailyWallpaper);
-            youtubeHistory = bool(json, "youtube_history", youtubeHistory);
-            dockOpacity = integer(json, "dock_opacity", dockOpacity, 0, 100);
-            inputsButton = bool(json, "inputs_button", inputsButton);
-            networkButton = bool(json, "network_button", networkButton);
-            settingsLabel = bool(json, "settings_label", settingsLabel);
-            appLabels = stringList(json, "app_labels", appLabels);
-        }
+        Values v = new Values(ctx.getResources(), json);
+        int columns = v.integer(R.integer.columns, "columns", 1, 8);
+        boolean animations = v.bool(R.bool.animations, "animations");
+        boolean advancedEffects = v.bool(R.bool.advanced_effects, "advanced_effects");
         // A theme push or reset invalidates choices made on the TV. On first use, remember the
         // current theme without clearing choices from an older launcher version.
         SharedPreferences choices = ctx.getSharedPreferences(SETTINGS_NAME, Context.MODE_PRIVATE);
@@ -281,15 +209,71 @@ final class Config {
         // A festive skin comes only from a theme; config.xml has no festival.
         Festival festival = json == null ? Festival.NONE : Festival.parse(string(json, "festival", ""),
                 string(json, "festival_until", ""), string(json, "greeting", ""), string(json, "accent_color", ""));
+        int background = json == null ? 0xFF000000 : color(json, "background_color", 0xFF000000);
 
-        return new Config(dock, fillDock, hidden, liveTv, liveTvAction, panelService, panelAction, inputAction,
-                Math.max(1, columns), Math.max(0, rowsBelow), animations, advancedEffects,
-                shamsi, greetingName, moduleCards, reducedMotion, dockTitle, dockRow, reorderButton, vpn, homeSettings, showStats, library, background,
-                Math.max(0, Math.min(100, skyIntensity)), settingsKeycodes, settingsKeyPanel, wallpaperEnabled, wallpaper,
-                wallpapers, rotationMinutes, wallpaperDim, applied,
-                festival, inputKeycodes, appKeys, networkName, weatherLocation, dailyWallpaper, youtubeHistory,
-                Math.max(0, Math.min(100, dockOpacity)), inputsButton, networkButton, settingsLabel,
-                labelMap(appLabels));
+        return new Config(v.strings(R.array.dock_apps, "dock_apps"), v.bool(R.bool.fill_dock, "fill_dock"),
+                v.strings(R.array.hidden_apps, "hidden_apps"), v.string(R.string.live_tv_package, "live_tv_package"),
+                v.string(R.string.live_tv_action, "live_tv_action"),
+                v.string(R.string.source_panel_service, "source_panel_service"),
+                v.string(R.string.source_panel_action, "source_panel_action"),
+                v.string(R.string.input_action, "input_action"),
+                Math.max(1, columns), Math.max(0, v.integer(R.integer.rows_below_dock, "rows_below_dock", 0, 3)),
+                animations, advancedEffects, v.bool(R.bool.shamsi_date, "shamsi_date"),
+                v.string(R.string.greeting_name, "greeting_name"), v.bool(R.bool.module_cards, "module_cards"),
+                v.bool(R.bool.reduced_motion, "reduced_motion"), v.bool(R.bool.dock_title, "dock_title"),
+                v.bool(R.bool.dock_row, "dock_row"), v.bool(R.bool.reorder_button, "reorder_button"),
+                v.string(R.string.vpn_app, "vpn_app"),
+                v.bool(R.bool.show_home_settings_shortcut, "show_home_settings_shortcut"),
+                v.bool(R.bool.show_stats, "show_stats"), v.bool(R.bool.app_library, "app_library"), background,
+                Math.max(0, Math.min(100, v.integer(R.integer.sky_intensity, "sky_intensity", 0, 100))),
+                v.ints(R.array.settings_key_keycodes, "settings_key_keycodes"),
+                v.bool(R.bool.settings_key_panel, "settings_key_panel"), wallpaperEnabled, wallpaper,
+                wallpapers, rotationMinutes, wallpaperDim, json != null,
+                festival, v.ints(R.array.input_key_keycodes, "input_key_keycodes"),
+                v.strings(R.array.app_keys, "app_keys"), v.bool(R.bool.network_name, "network_name"),
+                v.string(R.string.weather_location, "weather_location"), v.string(R.string.weather_api, "weather_api"),
+                v.bool(R.bool.daily_wallpaper, "daily_wallpaper"), v.integer(R.integer.sky_facing, "sky_facing", 0, 359),
+                v.bool(R.bool.youtube_history, "youtube_history"),
+                Math.max(0, Math.min(100, v.integer(R.integer.dock_opacity, "dock_opacity", 0, 100))),
+                v.bool(R.bool.inputs_button, "inputs_button"), v.bool(R.bool.network_button, "network_button"),
+                v.bool(R.bool.settings_label, "settings_label"),
+                labelMap(json == null ? new ArrayList<>() : stringList(json, "app_labels", new ArrayList<>())));
+    }
+
+    /** A config.xml value, replaced by the theme's config.json key when the theme sets a valid one. */
+    private static final class Values {
+        private final Resources res;
+        private final JSONObject json;
+
+        Values(Resources res, JSONObject json) {
+            this.res = res;
+            this.json = json;
+        }
+
+        boolean bool(int id, String key) {
+            boolean value = res.getBoolean(id);
+            return json == null ? value : Config.bool(json, key, value);
+        }
+
+        int integer(int id, String key, int min, int max) {
+            int value = res.getInteger(id);
+            return json == null ? value : Config.integer(json, key, value, min, max);
+        }
+
+        String string(int id, String key) {
+            String value = res.getString(id).trim();
+            return json == null ? value : Config.string(json, key, value);
+        }
+
+        List<String> strings(int id, String key) {
+            List<String> value = new ArrayList<>(Arrays.asList(res.getStringArray(id)));
+            return json == null ? value : stringList(json, key, value);
+        }
+
+        int[] ints(int id, String key) {
+            int[] value = res.getIntArray(id);
+            return json == null ? value : intArray(json, key, value);
+        }
     }
 
     private static void syncThemeChoices(SharedPreferences choices, File dir, File config) {
