@@ -1,6 +1,11 @@
 package com.gathin.tvhome;
 
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.Uri;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -28,7 +33,8 @@ final class YouTube {
     private static final String CLIENT_SECRET = "SboVhoG9s0rNafixCSGGKXAT";
     private static final String SCOPE = "http://gdata.youtube.com https://www.googleapis.com/auth/youtube";
     private static final String OAUTH = "https://oauth2.googleapis.com/";
-    private static final String BROWSE = "https://www.youtube.com/youtubei/v1/browse?prettyPrint=false";
+    private static final String API = "https://www.youtube.com/youtubei/v1/";
+    private static final String SMARTTUBE = "org.smarttube.beta";
     private static final String CLIENT_VERSION = "7.20250120.19.00";
     // Resume rules: Jellyfin's defaults (MinResumePct 5, MaxResumePct 90, MinResumeDurationSeconds 300), and
     // Android TV's Watch Next guidelines, which keep clips and other short-form content out of the row.
@@ -123,17 +129,63 @@ final class YouTube {
      * accepts the refresh token.
      */
     List<Video> history(int limit, Set<String> hidden) throws IOException, JSONException {
+        return parseHistory(tv("browse", "\"browseId\":\"FEhistory\"", true), limit, hidden);
+    }
+
+    /**
+     * The first video YouTube finds for the words, or null; the owner's account ranks it when signed in
+     * (the projector bridge, Bridge.java).
+     */
+    Video search(String query) throws IOException, JSONException {
+        return parseSearch(tv("search", "\"query\":" + JSONObject.quote(query), signedIn()));
+    }
+
+    /** Search results come as lockupViewModel cards; music videos count as videos. */
+    static Video parseSearch(JSONObject page) {
+        List<JSONObject> cards = new ArrayList<>();
+        collect(page, "lockupViewModel", cards);
+        for (JSONObject card : cards) {
+            String type = card.optString("contentType");
+            String id = card.optString("contentId");
+            if (id.isEmpty() || !(type.equals("LOCKUP_CONTENT_TYPE_VIDEO") || type.equals("LOCKUP_CONTENT_TYPE_MUSIC"))) {
+                continue;
+            }
+            JSONObject title = path(card, "metadata", "lockupMetadataViewModel", "title");
+            return new Video(id, title != null ? title.optString("content") : "", "", 0, 0, 0);
+        }
+        return null;
+    }
+
+    /** Opens the video in SmartTube, or in whatever else takes a YouTube link; false when nothing does. */
+    static boolean open(Context context, Video video) {
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(video.watchUrl())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            context.startActivity(new Intent(intent).setPackage(SMARTTUBE));
+            return true;
+        } catch (ActivityNotFoundException e) {
+            try {
+                context.startActivity(intent);
+                return true;
+            } catch (ActivityNotFoundException ignored) {
+                Log.w("YouTube", "nothing opens " + video.watchUrl());
+                return false;
+            }
+        }
+    }
+
+    /** One TVHTML5 InnerTube call; field is the request's own JSON member after the client context. */
+    private JSONObject tv(String endpoint, String field, boolean auth) throws IOException, JSONException {
         String body = "{\"context\":{\"client\":{\"clientName\":\"TVHTML5\",\"clientVersion\":\"" + CLIENT_VERSION
-                + "\",\"hl\":\"en\",\"gl\":\"US\"}},\"browseId\":\"FEhistory\"}";
+                + "\",\"hl\":\"en\",\"gl\":\"US\"}}," + field + "}";
         Map<String, String> headers = new HashMap<>();
-        headers.put("Authorization", "Bearer " + accessToken());
+        if (auth) headers.put("Authorization", "Bearer " + accessToken());
         headers.put("User-Agent", "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version");
-        return parseHistory(new JSONObject(Net.post(BROWSE, "application/json", body, headers)), limit, hidden);
+        return new JSONObject(Net.post(API + endpoint + "?prettyPrint=false", "application/json", body, headers));
     }
 
     static List<Video> parseHistory(JSONObject page, int limit, Set<String> hidden) {
         List<JSONObject> tiles = new ArrayList<>();
-        collectTiles(page, tiles);
+        collect(page, "tileRenderer", tiles);
         List<Video> videos = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (JSONObject tile : tiles) {
@@ -200,18 +252,19 @@ final class YouTube {
         e.apply();
     }
 
-    private static void collectTiles(Object node, List<JSONObject> out) {
+    /** Every object stored under key, anywhere in the tree (not looking inside a found one). */
+    private static void collect(Object node, String key, List<JSONObject> out) {
         if (node instanceof JSONObject) {
             JSONObject o = (JSONObject) node;
-            JSONObject tile = o.optJSONObject("tileRenderer");
-            if (tile != null) {
-                out.add(tile);
+            JSONObject hit = o.optJSONObject(key);
+            if (hit != null) {
+                out.add(hit);
                 return;
             }
-            for (java.util.Iterator<String> it = o.keys(); it.hasNext(); ) collectTiles(o.opt(it.next()), out);
+            for (java.util.Iterator<String> it = o.keys(); it.hasNext(); ) collect(o.opt(it.next()), key, out);
         } else if (node instanceof JSONArray) {
             JSONArray a = (JSONArray) node;
-            for (int i = 0; i < a.length(); i++) collectTiles(a.opt(i), out);
+            for (int i = 0; i < a.length(); i++) collect(a.opt(i), key, out);
         }
     }
 

@@ -1,8 +1,6 @@
 package com.gathin.tvhome;
 
-import android.content.ActivityNotFoundException;
 import android.content.Context;
-import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -10,7 +8,6 @@ import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
-import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -49,7 +46,6 @@ import java.util.concurrent.Executors;
  */
 final class ContinueRow {
     private static final String TAG = "ContinueRow";
-    private static final String SMARTTUBE = "org.smarttube.beta";
     private static final int MAX_VIDEOS = 10;
     private static final long REFRESH_MS = 60_000L;
     private static final int EDGE_DP = 14;
@@ -407,17 +403,7 @@ final class ContinueRow {
     }
 
     private void open(YouTube.Video video) {
-        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(video.watchUrl()))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            context.startActivity(new Intent(intent).setPackage(SMARTTUBE));
-        } catch (ActivityNotFoundException e) {
-            try {
-                context.startActivity(intent);
-            } catch (ActivityNotFoundException ignored) {
-                Log.w(TAG, "nothing opens " + video.watchUrl());
-            }
-        }
+        YouTube.open(context, video);
         fetched = 0;   // back on Home, read the history again: this video moved on
     }
 

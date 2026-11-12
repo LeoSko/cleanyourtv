@@ -1,6 +1,7 @@
 package com.gathin.tvhome;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 
 import org.json.JSONObject;
 import org.junit.Test;
@@ -58,5 +59,18 @@ public class YouTubeTest {
         assertEquals(5277, YouTube.parseDuration("1:27:57"));
         assertEquals(-1, YouTube.parseDuration("LIVE"));
         assertEquals(-1, YouTube.parseDuration("42"));
+    }
+
+    @Test
+    public void searchTakesTheFirstVideoOrMusicCard() throws Exception {
+        JSONObject page = new JSONObject("{\"contents\":{\"items\":["
+                + "{\"lockupViewModel\":{\"contentType\":\"LOCKUP_CONTENT_TYPE_PLAYLIST\",\"contentId\":\"PL1\"}},"
+                + "{\"lockupViewModel\":{\"contentType\":\"LOCKUP_CONTENT_TYPE_MUSIC\",\"contentId\":\"a-8XiE7W7u4\","
+                + "\"metadata\":{\"lockupMetadataViewModel\":{\"title\":{\"content\":\"Alps 4K\"}}}}},"
+                + "{\"lockupViewModel\":{\"contentType\":\"LOCKUP_CONTENT_TYPE_VIDEO\",\"contentId\":\"later\"}}]}}");
+        YouTube.Video v = YouTube.parseSearch(page);
+        assertEquals("a-8XiE7W7u4", v.id);
+        assertEquals("Alps 4K", v.title);
+        assertNull(YouTube.parseSearch(new JSONObject("{}")));
     }
 }

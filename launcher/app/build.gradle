@@ -2,6 +2,21 @@ plugins {
     id 'com.android.application'
 }
 
+// The projector bridge (Bridge.java): tv.bridge.url and tv.bridge.token in local.properties, which git
+// ignores. Left out, the bridge stays off.
+def localProps = new Properties()
+def localFile = rootProject.file('local.properties')
+if (localFile.exists()) localFile.withInputStream { localProps.load(it) }
+
+// The commit count: every commit is a new version, so SelfUpdate takes a published build as newer.
+def commitCount = { ->
+    try {
+        return ['git', 'rev-list', '--count', 'HEAD'].execute(null, rootDir).text.trim().toInteger()
+    } catch (Exception ignored) {
+        return 5
+    }
+}
+
 android {
     namespace 'com.gathin.tvhome'
     compileSdk 34
@@ -10,8 +25,10 @@ android {
         applicationId 'com.gathin.tvhome'
         minSdk 26
         targetSdk 34
-        versionCode 5
+        versionCode commitCount()
         versionName '2.4'
+        resValue 'string', 'bridge_url', localProps.getProperty('tv.bridge.url', '')
+        resValue 'string', 'bridge_token', localProps.getProperty('tv.bridge.token', '')
     }
 
     buildTypes {
