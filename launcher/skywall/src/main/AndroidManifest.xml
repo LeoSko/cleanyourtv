@@ -7,7 +7,17 @@
 
     <application
         android:allowBackup="false"
+        android:icon="@android:drawable/ic_menu_gallery"
         android:label="@string/app_name">
+        <activity
+            android:name=".SetWallpaper"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
         <service
             android:name=".SkyWallpaper"
             android:exported="true"
