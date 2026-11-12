@@ -15,6 +15,8 @@ from pathlib import Path
 
 PORTABLE = Path(os.getenv("SKY_COMFY_DIR", "/mnt/e/git/ComfyUI_windows_portable"))
 PORT = 8188
+# The systemd user timer has no Windows PATH: call the Windows tools by their full paths.
+SYSTEM32 = Path("/mnt/c/Windows/System32")
 # The 8-step grid from PrunaAI/P-H3-Image-Comfy workflows/p-h3-image_edit.json.
 SIGMAS = (
     "1.0, 0.984753, 0.967905, 0.951688, 0.925372, 0.881923, 0.810083, 0.528718, 0.0"
@@ -63,7 +65,7 @@ class Comfy:
                 f" --listen 0.0.0.0 --port {PORT} --disable-auto-launch"
             )
             self.proc = subprocess.Popen(
-                ["cmd.exe", "/c", cmd],
+                [str(SYSTEM32 / "cmd.exe"), "/c", cmd],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
@@ -82,7 +84,7 @@ class Comfy:
                 " | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }"
             )
             subprocess.run(
-                ["powershell.exe", "-NoProfile", "-Command", stop],
+                [str(SYSTEM32 / "WindowsPowerShell/v1.0/powershell.exe"), "-NoProfile", "-Command", stop],
                 capture_output=True,
                 check=False,
             )
