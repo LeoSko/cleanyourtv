@@ -6,6 +6,7 @@ import android.os.Looper;
 import android.util.Log;
 
 import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.io.File;
 import java.io.IOException;
@@ -14,8 +15,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Keeps one live sky up to date for a host (the TV launcher's Home, the phone wallpaper): the sky pack
- * of the current picture from the bridge (every 5 minutes), the weather (every 10 minutes while a pack is there)
+ * Keeps one live sky up to date for a host (the TV launcher's Home, the phone wallpaper): the picture
+ * every screen shows, from the bridge (every 30 seconds; Next on any screen moves all, FLEET-332), its sky
+ * pack (every 5 minutes), the weather (every 10 minutes while a pack is there)
  * and a new frame from SkyRenderer every minute. The host gives the surface size, says which picture
  * is on screen, calls {@link #update} once a minute while it is visible, and draws {@link #renderer}.
  *
@@ -32,6 +34,8 @@ public final class SkyController {
     private static final long WEATHER_MS = 10 * 60_000L;
     /** index.json is a few bytes: a new pack shows within minutes of its upload. */
     private static final long PACK_MS = 5 * 60_000L;
+    /** The shared picture: Next on another screen shows here within this time. */
+    private static final long CURRENT_MS = 30_000L;
     /** On a resume, a look at the index older than this one is repeated at once. */
     private static final long RESUME_PACK_MS = 60_000L;
     /** The reading a weather override edits when no real one came in yet. */
@@ -55,6 +59,10 @@ public final class SkyController {
     private long packAt;
     private boolean weatherLoading;
     private boolean syncing;
+    /** The bridge named the picture: the host's own pick no longer applies. */
+    private boolean shared;
+    private boolean asking;
+    private long currentAt;
     private long fixedTime;
     private int fixedCode = -1;
     private int fixedClouds = -1;
@@ -99,8 +107,20 @@ public final class SkyController {
         compose();
     }
 
-    /** The picture on screen is now {@code pictureId}: its pack, if there is one, takes over. */
+    /**
+     * The host's picture is now {@code pictureId}: its pack, if there is one, takes over. Once the bridge
+     * names the shared picture, that one wins and the host's pick is ignored.
+     */
     public void picture(String pictureId) {
+        if (!shared) show(pictureId);
+    }
+
+    /** Next background on this screen: the bridge steps every screen to the next sky pack. */
+    public void next() {
+        askBridge(System.currentTimeMillis(), true);
+    }
+
+    private void show(String pictureId) {
         if (pictureId.equals(id)) return;
         id = pictureId;
         pack = null;
@@ -113,6 +133,7 @@ public final class SkyController {
     public void update() {
         long now = System.currentTimeMillis();
         if (weatherDue(now)) fetchWeather();
+        if (now - currentAt >= CURRENT_MS) askBridge(now, false);
         if (!syncing && !id.isEmpty() && now - packAt >= PACK_MS) syncPack(now);
         compose();
     }
@@ -123,6 +144,7 @@ public final class SkyController {
      */
     public void resume() {
         if (System.currentTimeMillis() - packAt > RESUME_PACK_MS) packAt = 0;
+        currentAt = 0;
     }
 
     /**
@@ -179,6 +201,30 @@ public final class SkyController {
                 if (result == null) return;
                 weather = result;
                 compose();
+            });
+        });
+    }
+
+    /** The shared picture from the bridge, or with {@code next} the step to the next one; quiet when offline. */
+    private void askBridge(long now, boolean next) {
+        if (asking || bridge.isEmpty() || token.isEmpty()) return;
+        asking = true;
+        currentAt = now;
+        worker.execute(() -> {
+            String named = "";
+            try {
+                String url = bridge + "/api/tv/device/sky/" + (next ? "next" : "current") + "?token=" + token;
+                String body = next ? Net.post(url, "application/json", "{}", null) : Net.get(url);
+                named = new JSONObject(body).optString("id", "");
+            } catch (IOException | JSONException e) {
+                Log.d(TAG, "shared picture: " + e);
+            }
+            String result = named;
+            main.post(() -> {
+                asking = false;
+                if (result.isEmpty() || "null".equals(result)) return;
+                shared = true;
+                show(result);
             });
         });
     }

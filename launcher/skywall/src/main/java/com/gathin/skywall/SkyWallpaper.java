@@ -1,5 +1,6 @@
 package com.gathin.skywall;
 
+import android.app.WallpaperManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
@@ -7,6 +8,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -33,6 +35,9 @@ import java.util.concurrent.Executors;
  * live sky over it with the real sun, moon, planets, stars and weather. Without a pack it is the plain
  * picture, centre-cropped to the screen, with no sky bodies.
  *
+ * A double tap on an empty part of the home screen is Next background: every screen (the projector, the
+ * PCs) moves to the next picture with it (FLEET-332).
+ *
  * Nothing runs while the wallpaper is hidden: the minute tick, the frames and the downloads all stop
  * in {@link Engine#onVisibilityChanged} and catch up when it shows again.
  */
@@ -47,6 +52,7 @@ public class SkyWallpaper extends WallpaperService {
         private static final String TAG = "SkyWallpaper";
         private static final long MINUTE_MS = 60_000L;
         private static final long CHECK_MS = 60 * 60_000L;
+        private static final long DOUBLE_TAP_MS = 400;
 
         private final Handler main = new Handler(Looper.getMainLooper());
         private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -71,6 +77,7 @@ public class SkyWallpaper extends WallpaperService {
         private boolean live;
         private boolean checking;
         private long lastCheck;
+        private long lastTap;
 
         @Override
         public void onCreate(SurfaceHolder holder) {
@@ -115,6 +122,20 @@ public class SkyWallpaper extends WallpaperService {
             worker.shutdownNow();
             if (controller != null) controller.close();
             super.onDestroy();
+        }
+
+        @Override
+        public Bundle onCommand(String action, int x, int y, int z, Bundle extras,
+                                           boolean resultRequested) {
+            if (WallpaperManager.COMMAND_TAP.equals(action) && controller != null) {
+                long now = SystemClock.uptimeMillis();
+                if (now - lastTap < DOUBLE_TAP_MS) {
+                    controller.next();
+                    now = 0;
+                }
+                lastTap = now;
+            }
+            return super.onCommand(action, x, y, z, extras, resultRequested);
         }
 
         private void onFrame(boolean on) {

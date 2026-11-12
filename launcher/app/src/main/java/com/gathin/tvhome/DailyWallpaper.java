@@ -125,8 +125,15 @@ final class DailyWallpaper {
         });
     }
 
-    /** The launcher menu's Next wallpaper: the next archive picture that differs from the one on screen. */
+    /**
+     * The launcher menu's Next wallpaper. With the live sky, the bridge moves every screen to the next sky
+     * pack (FLEET-332); without it, the next archive picture that differs from the one on screen.
+     */
     void next() {
+        if (sky != null) {
+            sky.controller.next();
+            return;
+        }
         if (checking) return;
         checking = true;
         worker.execute(() -> {
