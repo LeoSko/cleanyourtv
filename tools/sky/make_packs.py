@@ -83,12 +83,20 @@ def ocr_running() -> bool:
 def gpu_free(wait_s: int = OCR_WAIT_S) -> bool:
     """False with a game running; an OCR batch is waited out for up to wait_s."""
     deadline = time.time() + wait_s
+    told = False
     while not game_running():
         if not ocr_running():
             return True
+        if not told:
+            print(
+                f"OCR batch holds the GPU, waiting up to {wait_s // 60} min", flush=True
+            )
+            told = True
         if time.time() > deadline:
+            print("OCR batch still runs, the GPU stays busy", flush=True)
             return False
         time.sleep(30)
+    print("a game runs", flush=True)
     return False
 
 
