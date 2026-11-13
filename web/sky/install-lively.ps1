@@ -1,5 +1,5 @@
-# Puts the live sky (FLEET-332) on this PC's desktop with Lively Wallpaper, the whole picture on each monitor:
-# spanned over two 16:9 screens the 16:9 picture stretches (FLEET-349 makes wide pictures for that).
+# Puts the live sky (FLEET-332) on this PC's desktop with Lively Wallpaper, one picture spanned over all
+# monitors: on two side-by-side screens the page takes the wide 32:9 sky pack (FLEET-349).
 # A wallpaper needs a live desktop: on a PC used over Remote Desktop it fails while the session is
 # disconnected, so a scheduled task sets it again at logon, connect and unlock, and Lively does not
 # pause it under Remote Desktop.
@@ -42,7 +42,7 @@ for (`$i = 0; `$i -lt 30; `$i++) {
         Start-Process '$lively'
         Start-Sleep -Seconds 8
     }
-    & '$lively' app --layout duplicate
+    & '$lively' app --layout span
     & '$lively' setwp --file '$dir'
     Start-Sleep -Seconds 5
     if ((Get-Content -Raw `$layout -ErrorAction SilentlyContinue) -match 'live-sky') { break }

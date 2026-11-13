@@ -20,7 +20,7 @@ import urllib.request
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter, ImageOps
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import comfy
@@ -170,13 +170,25 @@ def make_wide(pid: str, server: comfy.Comfy) -> Path | None:
     if not (pack / "day.jpg").is_file():
         if gpu_yield():
             return None
-        canvas = Image.new("RGB", WIDE, (128, 128, 128))
+        canvas = Image.new("RGB", WIDE)
+        for x, band in (
+            (0, day16.crop((0, 0, left, day16.height))),
+            (
+                left + day16.width,
+                day16.crop((day16.width - left, 0, day16.width, day16.height)),
+            ),
+        ):
+            canvas.paste(
+                ImageOps.mirror(band).filter(ImageFilter.GaussianBlur(200)), (x, 0)
+            )
         canvas.paste(day16, (left, 0))
         canvas.save(pack / f"{pid}_outpaint.jpg", quality=95)
         uploaded = server.upload(pack / f"{pid}_outpaint.jpg")
-        wide = Image.open(
-            io.BytesIO(server.edit(uploaded, comfy.OUTPAINT, 1, EDIT_MEGAPIXELS, WIDE))
+        edited = Image.open(
+            io.BytesIO(server.edit(uploaded, comfy.OUTPAINT, 2, EDIT_MEGAPIXELS, WIDE))
         ).convert("RGB")
+        # The edit moves the scene a little: aligned, the original in the middle lands on its own copy.
+        wide = Image.fromarray(layers.align(np.asarray(edited), np.asarray(canvas))[0])
         # The middle stays the sharp original; a soft edge 160 px wide hides the join.
         edge = Image.linear_gradient("L").rotate(90).resize((160, WIDE[1]))
         mask = Image.new("L", day16.size, 255)

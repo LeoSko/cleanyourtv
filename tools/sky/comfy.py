@@ -43,12 +43,14 @@ PROMPTS = {
     " daytime colour and no red or orange glow remains on them. Warm lit windows, street lights and"
     " lamps only where the scene has them. Unlit nature stays dark." + KEEP,
 }
-# The wide (32:9) day picture for two side-by-side screens: the 16:9 day picture sits in the middle of a
-# grey canvas, and the edit paints the grey bands as more of the same place.
+# The wide (32:9) day picture for two side-by-side screens: the 16:9 day picture sits in the middle, and the
+# bands at its sides hold a mirror copy so blurred that only the layout of sky, land and water stays. A flat
+# grey band stays grey under this edit, and a less blurred mirror comes back as a mirror.
 OUTPAINT = (
-    "Edit <Picture 1>. The grey bands on the left and on the right are empty. Fill them by extending the"
-    " photograph to a wide panorama of the same place: the same land, water, sky, light and season,"
-    " continuing every line, shore and ridge without a seam. Keep the middle part exactly as it is."
+    "Edit <Picture 1>. The left and right thirds are blurred. Repaint them as a sharp, natural continuation"
+    " of the same place, so the whole picture is one wide panorama photograph: the same land, water, sky,"
+    " light and season, every shore and ridge running on without a seam. New mountains, trees and shapes,"
+    " not copies of the middle. Keep the middle third exactly as it is."
 )
 # The day variant of a photo taken at sunrise, sunset or night: otherwise the screens show it all day.
 # It names no sun at all, and so leaves out KEEP: any mention of the sun, even "no sun", paints one in.
@@ -181,6 +183,39 @@ class Comfy:
         raise RuntimeError("ComfyUI edit took over 15 min")
 
 
+# The fixed nodes of the edit graph: the P-H3 weights and the 8-step sampler.
+MODELS = {
+    "unet": {
+        "class_type": "UNETLoader",
+        "inputs": {
+            "unet_name": "p-h3-image_w4a8.safetensors",
+            "weight_dtype": "default",
+        },
+    },
+    "shift": {
+        "class_type": "MiniMaxH3SigmaShift",
+        "inputs": {"model": ["unet", 0], "shift_video": 1.0, "shift_audio": 1.0},
+    },
+    "clip": {
+        "class_type": "CLIPLoader",
+        "inputs": {
+            "clip_name": "p-h3-image_text_encoder_w4a8.safetensors",
+            "type": "minimax",
+            "device": "default",
+        },
+    },
+    "vae": {
+        "class_type": "VAELoader",
+        "inputs": {"vae_name": "p-h3-image_vae_int8_convrot.safetensors"},
+    },
+    "sampler": {
+        "class_type": "KSamplerSelect",
+        "inputs": {"sampler_name": "euler"},
+    },
+    "sigmas": {"class_type": "ManualSigmas", "inputs": {"sigmas": SIGMAS}},
+}
+
+
 def graph(
     uploaded: str,
     prompt: str,
@@ -194,6 +229,7 @@ def graph(
     wide picture comes out near 5300x1500, under the 7680x2160 of two 4K screens.
     """
     nodes = {
+        **MODELS,
         "load": {"class_type": "LoadImage", "inputs": {"image": uploaded}},
         "scale": {
             "class_type": "ImageScaleToTotalPixels",
@@ -203,29 +239,6 @@ def graph(
                 "megapixels": megapixels,
                 "resolution_steps": 32,
             },
-        },
-        "unet": {
-            "class_type": "UNETLoader",
-            "inputs": {
-                "unet_name": "p-h3-image_w4a8.safetensors",
-                "weight_dtype": "default",
-            },
-        },
-        "shift": {
-            "class_type": "MiniMaxH3SigmaShift",
-            "inputs": {"model": ["unet", 0], "shift_video": 1.0, "shift_audio": 1.0},
-        },
-        "clip": {
-            "class_type": "CLIPLoader",
-            "inputs": {
-                "clip_name": "p-h3-image_text_encoder_w4a8.safetensors",
-                "type": "minimax",
-                "device": "default",
-            },
-        },
-        "vae": {
-            "class_type": "VAELoader",
-            "inputs": {"vae_name": "p-h3-image_vae_int8_convrot.safetensors"},
         },
         "cond": {
             "class_type": "PH3ImageConditioning",
@@ -238,16 +251,11 @@ def graph(
                 "height": 0,
             },
         },
+        "noise": {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}},
         "guider": {
             "class_type": "BasicGuider",
             "inputs": {"model": ["shift", 0], "conditioning": ["cond", 0]},
         },
-        "noise": {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}},
-        "sampler": {
-            "class_type": "KSamplerSelect",
-            "inputs": {"sampler_name": "euler"},
-        },
-        "sigmas": {"class_type": "ManualSigmas", "inputs": {"sigmas": SIGMAS}},
         "run": {
             "class_type": "SamplerCustomAdvanced",
             "inputs": {
