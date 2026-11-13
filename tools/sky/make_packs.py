@@ -40,6 +40,8 @@ FULL = (3840, 2160)
 # Two 4K screens side by side (the PCs): the wide pack in <pid>/wide.
 WIDE = (7680, 2160)
 EDIT_MEGAPIXELS = 8.0
+# The wide outpaint runs smaller: at 8 MP the edit hands the blurred side bands back as they came.
+OUTPAINT_MEGAPIXELS = 1.5
 # An edit that re-frames the scene ghosts in the blend; the night's own ECC sits near 0.55-0.6.
 MIN_ECC = 0.45
 TRIES = 3
@@ -185,15 +187,17 @@ def make_wide(pid: str, server: comfy.Comfy) -> Path | None:
         canvas.save(pack / f"{pid}_outpaint.jpg", quality=95)
         uploaded = server.upload(pack / f"{pid}_outpaint.jpg")
         edited = Image.open(
-            io.BytesIO(server.edit(uploaded, comfy.OUTPAINT, 2, EDIT_MEGAPIXELS, WIDE))
+            io.BytesIO(
+                server.edit(uploaded, comfy.OUTPAINT, 2, OUTPAINT_MEGAPIXELS, WIDE)
+            )
         ).convert("RGB")
         # The edit moves the scene a little: aligned, the original in the middle lands on its own copy.
         wide = Image.fromarray(layers.align(np.asarray(edited), np.asarray(canvas))[0])
         # The middle stays the sharp original; a soft edge 160 px wide hides the join.
         edge = Image.linear_gradient("L").rotate(90).resize((160, WIDE[1]))
         mask = Image.new("L", day16.size, 255)
-        mask.paste(edge.transpose(Image.FLIP_LEFT_RIGHT), (0, 0))
-        mask.paste(edge, (day16.width - 160, 0))
+        mask.paste(edge, (0, 0))
+        mask.paste(edge.transpose(Image.FLIP_LEFT_RIGHT), (day16.width - 160, 0))
         wide.paste(day16, (left, 0), mask)
         save_jpg(pack, "day", np.asarray(wide))
         print(f"{pid}: wide day painted", flush=True)
