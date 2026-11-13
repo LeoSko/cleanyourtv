@@ -4,6 +4,7 @@
 # pause it under Remote Desktop.
 # Lively's library takes a local web wallpaper only, so a stub page there opens the hosted one, which
 # reads the sky packs with this PC's own read-only token.
+# The lock screen gets a still of the sky every 15 minutes (lockscreen.ps1, which must sit next to this file).
 #   powershell -ExecutionPolicy Bypass -File install-lively.ps1 -Token <token> -Facing 270
 param(
     [Parameter(Mandatory = $true)][string]$Token,
@@ -56,8 +57,20 @@ $session = Get-CimClass -Namespace ROOT\Microsoft\Windows\TaskScheduler -ClassNa
 $connects = 1, 3, 8 | ForEach-Object {
     New-CimInstance -CimClass $session -ClientOnly -Property @{ StateChange = $_; UserId = $user; Delay = 'PT15S' }
 }
-$run = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$set`""
+# conhost --headless runs the scripts with no console window flashing up.
+function Hidden([string]$script, [string]$more = '') {
+    New-ScheduledTaskAction -Execute 'conhost.exe' `
+        -Argument "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$script`" $more"
+}
+$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive
+$taskSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 Register-ScheduledTask -TaskName 'LiveSkyWallpaper' -Force -Trigger (@($logon) + $connects) `
-    -Action (New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $run) `
-    -Principal (New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive) `
-    -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries) | Out-Null
+    -Action (Hidden $set) -Principal $principal -Settings $taskSettings | Out-Null
+
+# The lock screen: a still of the sky every 15 minutes (lockscreen.ps1).
+$lock = Join-Path $dir 'lockscreen.ps1'
+Copy-Item (Join-Path $PSScriptRoot 'lockscreen.ps1') $lock -Force
+$quarter = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 15)
+Register-ScheduledTask -TaskName 'LiveSkyLockScreen' -Force -Trigger $quarter `
+    -Action (Hidden $lock "-Url `"$url`"") -Principal $principal -Settings $taskSettings | Out-Null
+Start-ScheduledTask -TaskName 'LiveSkyLockScreen'
