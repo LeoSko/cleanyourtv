@@ -42,12 +42,12 @@ PROMPTS = {
     " lamps only where the scene has them. Unlit nature stays dark." + KEEP,
 }
 # The day variant of a photo taken at sunrise, sunset or night: otherwise the screens show it all day.
+# It names no sun at all, and so leaves out KEEP: any mention of the sun, even "no sun", paints one in.
 DAYLIGHT = (
-    "Edit <Picture 1>. The same photograph at midday on a clear day. The sun is high above the top edge"
-    " of the frame and out of view, so neutral white daylight lights the scene from above and shadows are"
-    " short. The sky is clear blue, with white clouds where the photograph has clouds, and no sun, glare"
-    " or lens flare in it. No pink, orange or purple tint remains on the sky, water or land."
-    + KEEP
+    "Edit <Picture 1>. The same photograph at noon on a bright clear day. Even, neutral white daylight"
+    " falls on the scene from above and shadows are short. The sky is a clean, even blue, with white clouds"
+    " where the photograph has clouds. No pink, orange or purple tint remains on the sky, water or land."
+    " Keep every object, the framing, the camera position and the composition exactly as they are."
 )
 
 
