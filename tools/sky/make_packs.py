@@ -211,14 +211,13 @@ def finish(
 ) -> Path | None:
     """The time-of-day variants of the pack's day picture, its sky mask, depth map and scene.json."""
     day = np.asarray(day_image)
-    size = WIDE if day_image.size == WIDE else None
     for seed, (name, prompt) in enumerate(comfy.PROMPTS.items(), start=1):
         if (pack / f"{name}.jpg").is_file():
             continue
         if gpu_yield():
             print(f"{pack}: {name} waits for the next run", flush=True)
             return None
-        aligned, score = best_edit(server, uploaded, prompt, seed, day, size)
+        aligned, score = best_edit(server, uploaded, prompt, seed, day)
         print(f"{pack}: {name} aligned, ECC {score:.3f}", flush=True)
         save_jpg(pack, name, aligned)
     sky = layers.sky_mask(day_image)
@@ -240,7 +239,6 @@ def best_edit(
     prompt: str,
     seed: int,
     day: np.ndarray,
-    size: tuple[int, int] | None = None,
 ):
     """The edit that keeps the framing best: up to TRIES seeds, stopping at the first with ECC >= MIN_ECC."""
     best = None
@@ -248,9 +246,7 @@ def best_edit(
         edited = np.asarray(
             Image.open(
                 io.BytesIO(
-                    server.edit(
-                        uploaded, prompt, seed + 10 * attempt, EDIT_MEGAPIXELS, size
-                    )
+                    server.edit(uploaded, prompt, seed + 10 * attempt, EDIT_MEGAPIXELS)
                 )
             ).convert("RGB")
         )
