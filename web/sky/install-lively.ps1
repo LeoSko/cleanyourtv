@@ -1,6 +1,6 @@
 # Puts the live sky (FLEET-332) on this PC's desktop with Lively Wallpaper, spanned over all monitors.
 # A wallpaper needs a live desktop: on a PC used over Remote Desktop it fails while the session is
-# disconnected, so a scheduled task sets it again at logon and at every connect, and Lively does not
+# disconnected, so a scheduled task sets it again at logon, connect and unlock, and Lively does not
 # pause it under Remote Desktop.
 # Lively's library takes a local web wallpaper only, so a stub page there opens the hosted one, which
 # reads the sky packs with this PC's own read-only token.
@@ -29,23 +29,35 @@ if ((Test-Path $settings) -and (Get-Content -Raw $settings) -match '"RemoteDeskt
     (Get-Content -Raw $settings) -replace '"RemoteDesktopPause": 0', '"RemoteDesktopPause": 1' |
         Set-Content -Encoding UTF8 $settings
 }
-if (-not (Get-Process Lively -ErrorAction SilentlyContinue)) {
-    Start-Process $lively
-    Start-Sleep -Seconds 8
+# Lively drops the wallpaper when it is set while the lock screen is up ("WorkerW handle not found"), so
+# the set script tries again until Lively's layout lists the sky.
+$set = Join-Path $dir 'set.ps1'
+@"
+`$layout = Join-Path `$env:LOCALAPPDATA 'Lively Wallpaper\WallpaperLayout.json'
+for (`$i = 0; `$i -lt 30; `$i++) {
+    if (-not (Get-Process Lively -ErrorAction SilentlyContinue)) {
+        Start-Process '$lively'
+        Start-Sleep -Seconds 8
+    }
+    & '$lively' app --layout span
+    & '$lively' setwp --file '$dir'
+    Start-Sleep -Seconds 5
+    if ((Get-Content -Raw `$layout -ErrorAction SilentlyContinue) -match 'live-sky') { break }
+    Start-Sleep -Seconds 15
 }
-& $lively app --layout span
-Start-Sleep -Seconds 2
-& $lively setwp --file $dir
+"@ | Set-Content -Encoding UTF8 $set
+& powershell -NoProfile -ExecutionPolicy Bypass -File $set
 
 $user = "$env:USERDOMAIN\$env:USERNAME"
 $logon = New-ScheduledTaskTrigger -AtLogOn -User $user
 $logon.Delay = 'PT30S'
 $session = Get-CimClass -Namespace ROOT\Microsoft\Windows\TaskScheduler -ClassName MSFT_TaskSessionStateChangeTrigger
-# StateChange 1: console connect, 3: remote connect.
-$connects = 1, 3 | ForEach-Object {
+# StateChange 1: console connect, 3: remote connect, 8: unlock.
+$connects = 1, 3, 8 | ForEach-Object {
     New-CimInstance -CimClass $session -ClientOnly -Property @{ StateChange = $_; UserId = $user; Delay = 'PT15S' }
 }
+$run = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$set`""
 Register-ScheduledTask -TaskName 'LiveSkyWallpaper' -Force -Trigger (@($logon) + $connects) `
-    -Action (New-ScheduledTaskAction -Execute $lively -Argument "setwp --file `"$dir`"") `
+    -Action (New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $run) `
     -Principal (New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive) `
     -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries) | Out-Null
