@@ -41,6 +41,14 @@ PROMPTS = {
     " daytime colour and no red or orange glow remains on them. Warm lit windows, street lights and"
     " lamps only where the scene has them. Unlit nature stays dark." + KEEP,
 }
+# The day variant of a photo taken at sunrise, sunset or night: otherwise the screens show it all day.
+DAYLIGHT = (
+    "Edit <Picture 1>. The same photograph at midday on a clear day. The sun is high above the top edge"
+    " of the frame and out of view, so neutral white daylight lights the scene from above and shadows are"
+    " short. The sky is clear blue, with white clouds where the photograph has clouds, and no sun, glare"
+    " or lens flare in it. No pink, orange or purple tint remains on the sky, water or land."
+    + KEEP
+)
 
 
 def host() -> str:
@@ -84,7 +92,12 @@ class Comfy:
                 " | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }"
             )
             subprocess.run(
-                [str(SYSTEM32 / "WindowsPowerShell/v1.0/powershell.exe"), "-NoProfile", "-Command", stop],
+                [
+                    str(SYSTEM32 / "WindowsPowerShell/v1.0/powershell.exe"),
+                    "-NoProfile",
+                    "-Command",
+                    stop,
+                ],
                 capture_output=True,
                 check=False,
             )

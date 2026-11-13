@@ -4,16 +4,19 @@
 Run on the home PC (hourly timer; a picture already done is skipped):
     tools/sky/.venv/bin/python tools/sky/make_packs.py            # all new pictures, then upload
     tools/sky/.venv/bin/python tools/sky/make_packs.py --only BrownSloth --no-upload
-It yields to games: with a game running (ollama-gate's yield file) it stops before the next edit.
+It yields to games: with a game running (ollama-gate's yield file) it stops before the next edit. It waits
+out tg-intel's OCR batch (up to 30 min), which holds the VRAM ComfyUI needs.
 """
 
 import argparse
+import base64
 import io
 import json
 import os
 import shlex
 import subprocess
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -28,6 +31,8 @@ ARCHIVE = "https://www.bing.com/HPImageArchive.aspx?format=js&n=8&idx=0&mkt=en-U
 WORK = Path(os.getenv("SKY_WORK_DIR", Path.home() / ".cache/cleanyourtv-sky"))
 HOST = os.getenv("TV_PUBLISH_HOST", "root@80.241.209.41")
 REMOTE = os.getenv("TV_PUBLISH_DIR", "/opt/tg-intel/data/tv") + "/sky"
+OLLAMA = os.getenv("OLLAMA_URL", "http://localhost:11434")
+VISION = os.getenv("SKY_VISION_MODEL", "huihui_ai/qwen3-vl-abliterated:8b-instruct")
 YIELD = (
     Path(os.getenv("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "ollama-gate.yield"
 )
@@ -37,6 +42,8 @@ EDIT_MEGAPIXELS = 8.0
 # An edit that re-frames the scene ghosts in the blend; the night's own ECC sits near 0.55-0.6.
 MIN_ECC = 0.45
 TRIES = 3
+# An OCR batch takes about 15 minutes; a longer one leaves the picture for the next hourly run.
+OCR_WAIT_S = 30 * 60
 VARIANTS = ("day", *comfy.PROMPTS)
 
 
@@ -62,6 +69,29 @@ def game_running() -> bool:
         return False
 
 
+def ocr_running() -> bool:
+    """tg-intel's OCR batch (uocr-sgl, an sglang server) holds most of the VRAM while it runs."""
+    for comm in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            if comm.read_bytes().startswith(b"sglang::scheduler"):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def gpu_free(wait_s: int = OCR_WAIT_S) -> bool:
+    """False with a game running; an OCR batch is waited out for up to wait_s."""
+    deadline = time.time() + wait_s
+    while not game_running():
+        if not ocr_running():
+            return True
+        if time.time() > deadline:
+            return False
+        time.sleep(30)
+    return False
+
+
 def crop_16_9(image: Image.Image) -> Image.Image:
     w, h = image.size
     cw, ch = min(w, h * 16 // 9), min(h, w * 9 // 16)
@@ -75,24 +105,73 @@ def save_jpg(pack: Path, name: str, rgb: np.ndarray):
     image.resize(SCREEN, Image.LANCZOS).save(pack / f"{name}.jpg", quality=88)
 
 
-def make(pid: str, url: str, server: comfy.Comfy) -> Path | None:
-    """Builds WORK/<pid>; None when a game started and the picture waits for the next run."""
+def source_image(pid: str, url: str) -> Image.Image:
+    """The Bing picture, downloaded once into WORK/<pid>, cropped to 16:9 at FULL size."""
     pack = WORK / pid
     pack.mkdir(parents=True, exist_ok=True)
     source = pack / "source.jpg"
     if not source.is_file():
         urllib.request.urlretrieve(url, source)
-    day_image = crop_16_9(Image.open(source).convert("RGB"))
+    return crop_16_9(Image.open(source).convert("RGB"))
+
+
+def in_daylight(image: Image.Image) -> bool:
+    """Whether the photo shows full day, by the local vision model; a sunrise photo would look early all day."""
+    small = image.copy()
+    small.thumbnail((512, 512))
+    buf = io.BytesIO()
+    small.save(buf, "JPEG", quality=85)
+    question = (
+        "When was this photo taken? Look at the light in the sky and on the land. Answer with one word:"
+        " day (sun well above the horizon, daylight), sunrise, sunset, twilight (blue hour), or night."
+    )
+    body = {
+        "model": VISION,
+        "stream": False,
+        "keep_alive": 0,
+        "options": {"temperature": 0, "num_predict": 8},
+        "messages": [
+            {
+                "role": "user",
+                "content": question,
+                "images": [base64.b64encode(buf.getvalue()).decode()],
+            }
+        ],
+    }
+    request = urllib.request.Request(
+        f"{OLLAMA}/api/chat",
+        json.dumps(body).encode(),
+        {"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=900) as r:
+        answer = json.loads(r.read())["message"]["content"].strip().lower()
+    return answer.startswith("day")
+
+
+def make(
+    pid: str, day_image: Image.Image, daylight: bool, server: comfy.Comfy
+) -> Path | None:
+    """Builds WORK/<pid>; None when a game started and the picture waits for the next run.
+
+    The day variant is the photo itself when it shows full day, else an edit of it to midday light.
+    """
+    pack = WORK / pid
     day = np.asarray(day_image)
-    save_jpg(pack, "day", day)
     edit_input = pack / f"{pid}_edit.jpg"
     day_image.save(edit_input, quality=95)
     uploaded = server.upload(edit_input)
+    if not (pack / "day.jpg").is_file():
+        if daylight:
+            save_jpg(pack, "day", day)
+        else:
+            aligned, score = best_edit(server, uploaded, comfy.DAYLIGHT, 0, day)
+            print(f"{pid}: daylight aligned, ECC {score:.3f}", flush=True)
+            save_jpg(pack, "day", aligned)
     for seed, (name, prompt) in enumerate(comfy.PROMPTS.items(), start=1):
         if (pack / f"{name}.jpg").is_file():
             continue
-        if game_running():
-            print(f"{pid}: a game runs, {name} waits", flush=True)
+        if not gpu_free():
+            print(f"{pid}: a game or OCR holds the GPU, {name} waits", flush=True)
             return None
         aligned, score = best_edit(server, uploaded, prompt, seed, day)
         print(f"{pid}: {name} aligned, ECC {score:.3f}", flush=True)
@@ -191,11 +270,17 @@ def main():
         or not all((WORK / pid / f"{v}.jpg").is_file() for v in VARIANTS)
         or not (WORK / pid / "scene.json").is_file()
     }
-    if not todo or game_running():
+    if not todo or not gpu_free():
         return
+    # The vision model runs before ComfyUI starts: both do not fit in VRAM at once.
+    images = {pid: source_image(pid, url) for pid, url in todo.items()}
+    daylight = {
+        pid: (WORK / pid / "day.jpg").is_file() or in_daylight(image)
+        for pid, image in images.items()
+    }
     with comfy.Comfy() as server:
-        for pid, url in todo.items():
-            pack = make(pid, url, server)
+        for pid, image in images.items():
+            pack = make(pid, image, daylight[pid], server)
             if pack is None:
                 return
             if not args.no_upload:
