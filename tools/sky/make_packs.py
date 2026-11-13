@@ -171,6 +171,8 @@ def make(
     if not (pack / "day.jpg").is_file():
         if daylight:
             save_jpg(pack, "day", day)
+        elif not gpu_free():
+            return None
         else:
             aligned, score = best_edit(server, uploaded, comfy.DAYLIGHT, 0, day)
             print(f"{pid}: daylight aligned, ECC {score:.3f}", flush=True)
@@ -286,6 +288,8 @@ def main():
         pid: (WORK / pid / "day.jpg").is_file() or in_daylight(image)
         for pid, image in images.items()
     }
+    if not gpu_free():
+        return
     with comfy.Comfy() as server:
         for pid, image in images.items():
             pack = make(pid, image, daylight[pid], server)
