@@ -8,13 +8,30 @@ $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.ex
 $a = Join-Path $PSScriptRoot 'lock-a.png'
 $b = Join-Path $PSScriptRoot 'lock-b.png'
 $out = if ((Test-Path $a) -and (-not (Test-Path $b) -or (Get-Item $a).LastWriteTime -gt (Get-Item $b).LastWriteTime)) { $b } else { $a }
-Remove-Item $out -ErrorAction SilentlyContinue
-& $edge --headless=new --disable-gpu --hide-scrollbars --window-size=3840,2160 --virtual-time-budget=20000 `
-    "--user-data-dir=$(Join-Path $env:TEMP 'live-sky-lock')" "--screenshot=$out" $Url 2>&1 | Out-Null
-# Edge logs to stderr, which Stop would turn into an error, so Stop starts here. Without --disable-gpu a
-# 2 GB card (work PC) gives a black 4K still.
+# Without --disable-gpu a 2 GB card (work PC) gives a black 4K still. A black still (a few KB of PNG) also
+# comes now and then before the page has drawn, so it tries three times. Edge hung once when it wrote into
+# the Lively folder (home PC), so it writes to TEMP.
+$still = Join-Path $env:TEMP 'live-sky-lock.png'
+$profileDir = Join-Path $env:TEMP 'live-sky-lock'
+# A hung Edge holds the profile, and a new one then hands its work over and writes nothing, so a run that
+# takes over a minute is killed, and so is one left from before.
+function Stop-Render {
+    Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -match 'live-sky-lock' } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
+for ($try = 0; $try -lt 3; $try++) {
+    Stop-Render
+    Remove-Item $still -ErrorAction SilentlyContinue
+    $edgeArgs = @('--headless=new', '--disable-gpu', '--hide-scrollbars', '--window-size=3840,2160',
+        '--virtual-time-budget=20000', "`"--user-data-dir=$profileDir`"", "`"--screenshot=$still`"", "`"$Url`"")
+    $render = Start-Process $edge -ArgumentList $edgeArgs -PassThru -WindowStyle Hidden
+    if (-not $render.WaitForExit(60000)) { Stop-Render }
+    if ((Test-Path $still) -and (Get-Item $still).Length -ge 100KB) { break }
+    Start-Sleep -Seconds 10
+}
 $ErrorActionPreference = 'Stop'
-if (-not (Test-Path $out) -or (Get-Item $out).Length -lt 100KB) { throw "no still from $edge" }
+if (-not (Test-Path $still) -or (Get-Item $still).Length -lt 100KB) { throw "no still from $edge" }
+Move-Item $still $out -Force
 
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
