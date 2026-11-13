@@ -4,8 +4,8 @@
 Run on the home PC (hourly timer; a picture already done is skipped):
     tools/sky/.venv/bin/python tools/sky/make_packs.py            # all new pictures, then upload
     tools/sky/.venv/bin/python tools/sky/make_packs.py --only BrownSloth --no-upload
-It yields to games: with a game running (ollama-gate's yield file) it stops before the next edit. It waits
-out tg-intel's OCR batch (up to 30 min), which holds the VRAM ComfyUI needs.
+It takes the GPU from the home-pc broker (~/.local/bin/gpu) last: it waits up to 30 min for its turn,
+and with a game or a better job asking it stops before the next edit.
 """
 
 import argparse
@@ -16,7 +16,6 @@ import os
 import shlex
 import subprocess
 import sys
-import time
 import urllib.request
 from pathlib import Path
 
@@ -33,17 +32,19 @@ HOST = os.getenv("TV_PUBLISH_HOST", "root@80.241.209.41")
 REMOTE = os.getenv("TV_PUBLISH_DIR", "/opt/tg-intel/data/tv") + "/sky"
 OLLAMA = os.getenv("OLLAMA_URL", "http://localhost:11434")
 VISION = os.getenv("SKY_VISION_MODEL", "huihui_ai/qwen3-vl-abliterated:8b-instruct")
-YIELD = (
-    Path(os.getenv("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "ollama-gate.yield"
-)
+# The home-pc GPU broker (FLEET-353): the sky packs take the GPU last (priority 6), for ComfyUI's edit
+# model and the vision model before it.
+GPU = os.getenv("GPU_BROKER", str(Path.home() / ".local/bin/gpu"))
+LEASE = ["sky", "--prio", "6", "--mib", "14000"]
 FULL = (3840, 2160)
 SCREEN = (1920, 1080)
 EDIT_MEGAPIXELS = 8.0
 # An edit that re-frames the scene ghosts in the blend; the night's own ECC sits near 0.55-0.6.
 MIN_ECC = 0.45
 TRIES = 3
-# An OCR batch takes about 15 minutes; a longer one leaves the picture for the next hourly run.
-OCR_WAIT_S = 30 * 60
+# A better job's turn: an OCR batch takes about 15 minutes; a longer one leaves the pictures for the
+# next hourly run.
+GPU_WAIT_S = 30 * 60
 VARIANTS = ("day", *comfy.PROMPTS)
 
 
@@ -62,42 +63,9 @@ def pictures() -> dict[str, str]:
     }
 
 
-def game_running() -> bool:
-    try:
-        return YIELD.read_text().startswith("game:")
-    except OSError:
-        return False
-
-
-def ocr_running() -> bool:
-    """tg-intel's OCR batch (uocr-sgl, an sglang server) holds most of the VRAM while it runs."""
-    for comm in Path("/proc").glob("[0-9]*/cmdline"):
-        try:
-            if comm.read_bytes().startswith(b"sglang::scheduler"):
-                return True
-        except OSError:
-            continue
-    return False
-
-
-def gpu_free(wait_s: int = OCR_WAIT_S) -> bool:
-    """False with a game running; an OCR batch is waited out for up to wait_s."""
-    deadline = time.time() + wait_s
-    told = False
-    while not game_running():
-        if not ocr_running():
-            return True
-        if not told:
-            print(
-                f"OCR batch holds the GPU, waiting up to {wait_s // 60} min", flush=True
-            )
-            told = True
-        if time.time() > deadline:
-            print("OCR batch still runs, the GPU stays busy", flush=True)
-            return False
-        time.sleep(30)
-    print("a game runs", flush=True)
-    return False
+def gpu_yield() -> bool:
+    """True when a game or a better GPU job asks for the GPU: the picture waits for the next run."""
+    return subprocess.run([GPU, "yield", *LEASE], check=False).returncode == 0
 
 
 def crop_16_9(image: Image.Image) -> Image.Image:
@@ -159,7 +127,7 @@ def in_daylight(image: Image.Image) -> bool:
 def make(
     pid: str, day_image: Image.Image, daylight: bool, server: comfy.Comfy
 ) -> Path | None:
-    """Builds WORK/<pid>; None when a game started and the picture waits for the next run.
+    """Builds WORK/<pid>; None when the GPU must yield and the picture waits for the next run.
 
     The day variant is the photo itself when it shows full day, else an edit of it to midday light.
     """
@@ -171,7 +139,7 @@ def make(
     if not (pack / "day.jpg").is_file():
         if daylight:
             save_jpg(pack, "day", day)
-        elif not gpu_free():
+        elif gpu_yield():
             return None
         else:
             aligned, score = best_edit(server, uploaded, comfy.DAYLIGHT, 0, day)
@@ -180,8 +148,8 @@ def make(
     for seed, (name, prompt) in enumerate(comfy.PROMPTS.items(), start=1):
         if (pack / f"{name}.jpg").is_file():
             continue
-        if not gpu_free():
-            print(f"{pid}: a game or OCR holds the GPU, {name} waits", flush=True)
+        if gpu_yield():
+            print(f"{pid}: {name} waits for the next run", flush=True)
             return None
         aligned, score = best_edit(server, uploaded, prompt, seed, day)
         print(f"{pid}: {name} aligned, ECC {score:.3f}", flush=True)
@@ -280,7 +248,12 @@ def main():
         or not all((WORK / pid / f"{v}.jpg").is_file() for v in VARIANTS)
         or not (WORK / pid / "scene.json").is_file()
     }
-    if not todo or not gpu_free():
+    if (
+        not todo
+        or subprocess.run(
+            [GPU, "acquire", *LEASE, "--wait", str(GPU_WAIT_S)], check=False
+        ).returncode
+    ):
         return
     # The vision model runs before ComfyUI starts: both do not fit in VRAM at once.
     images = {pid: source_image(pid, url) for pid, url in todo.items()}
@@ -288,7 +261,7 @@ def main():
         pid: (WORK / pid / "day.jpg").is_file() or in_daylight(image)
         for pid, image in images.items()
     }
-    if not gpu_free():
+    if gpu_yield():
         return
     with comfy.Comfy() as server:
         for pid, image in images.items():

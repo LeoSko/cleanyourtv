@@ -1,11 +1,13 @@
-"""make_packs yields the GPU: with the OCR batch busy, no ComfyUI edit runs (FLEET-351).
+"""make_packs takes the GPU from the broker (FLEET-353): a better job's lease stops every edit.
 
 tools/sky/.venv/bin/python -m pytest tools/sky/test_gpu_gate.py
 """
 
+import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -21,16 +23,22 @@ class FakeComfy:
 
     def edit(self, *_args):
         self.edits += 1
-        raise AssertionError("an edit ran while the OCR batch held the GPU")
+        raise AssertionError("an edit ran while a better job asked for the GPU")
 
 
-def test_busy_gpu_stops_every_edit(tmp_path, monkeypatch):
-    monkeypatch.setattr(make_packs, "WORK", tmp_path)
-    monkeypatch.setattr(make_packs, "ocr_running", lambda: True)
-    monkeypatch.setattr(make_packs, "game_running", lambda: False)
-    monkeypatch.setattr(make_packs, "OCR_WAIT_S", 0)
-    monkeypatch.setattr(make_packs.gpu_free, "__defaults__", (0,))
-    (tmp_path / "Pic").mkdir()
+@pytest.fixture
+def broker(tmp_path, monkeypatch):
+    """The real broker on a lease file of this test, with no game."""
+    monkeypatch.setenv("GPU_LEASES", str(tmp_path / "leases.json"))
+    monkeypatch.setenv("OLLAMA_GATE_YIELD_FILE", str(tmp_path / "yield"))
+    return tmp_path
+
+
+def test_better_job_stops_every_edit(broker, monkeypatch):
+    monkeypatch.setattr(make_packs, "WORK", broker)
+    ocr = [make_packs.GPU, "acquire", "uocr", "--prio", "4", "--mib", "9216", "--ttl", "60"]
+    subprocess.run(ocr, check=True)
+    (broker / "Pic").mkdir()
     image = Image.new("RGB", (64, 36), "orange")
     server = FakeComfy()
     for daylight in (False, True):
@@ -38,7 +46,10 @@ def test_busy_gpu_stops_every_edit(tmp_path, monkeypatch):
     assert server.edits == 0
 
 
-def test_free_gpu_goes_on(monkeypatch):
-    monkeypatch.setattr(make_packs, "ocr_running", lambda: False)
-    monkeypatch.setattr(make_packs, "game_running", lambda: False)
-    assert make_packs.gpu_free(0)
+def test_free_gpu_goes_on(broker):
+    assert not make_packs.gpu_yield()
+
+
+def test_game_stops_it(broker):
+    (broker / "yield").write_text("game: E:\\Games\\fake.exe")
+    assert make_packs.gpu_yield()
