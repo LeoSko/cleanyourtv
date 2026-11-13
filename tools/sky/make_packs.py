@@ -142,8 +142,17 @@ def make(
         elif gpu_yield():
             return None
         else:
-            aligned, score = best_edit(server, uploaded, comfy.DAYLIGHT, 0, day)
-            print(f"{pid}: daylight aligned, ECC {score:.3f}", flush=True)
+            # The edit sometimes keeps the low warm light: the vision model rates it, and a new seed retries.
+            for attempt in range(TRIES):
+                aligned, score = best_edit(
+                    server, uploaded, comfy.DAYLIGHT, 100 * attempt, day
+                )
+                ok = in_daylight(Image.fromarray(aligned))
+                print(
+                    f"{pid}: daylight aligned, ECC {score:.3f}, day: {ok}", flush=True
+                )
+                if ok:
+                    break
             save_jpg(pack, "day", aligned)
     for seed, (name, prompt) in enumerate(comfy.PROMPTS.items(), start=1):
         if (pack / f"{name}.jpg").is_file():
