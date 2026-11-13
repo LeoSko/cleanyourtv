@@ -5,7 +5,8 @@
 # pause it under Remote Desktop.
 # Lively's library takes a local web wallpaper only, so a stub page there opens the hosted one, which
 # reads the sky packs with this PC's own read-only token.
-# The lock screen gets a still of the sky every 15 minutes (lockscreen.ps1, which must sit next to this file).
+# The lock screen gets a still of the sky every 15 minutes (lockscreen.ps1, which must sit next to this file),
+# and the screensaver is Lively's, so the idle screen shows the moving sky.
 #   powershell -ExecutionPolicy Bypass -File install-lively.ps1 -Token <token> -Facing 270
 param(
     [Parameter(Mandatory = $true)][string]$Token,
@@ -75,3 +76,20 @@ $quarter = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (Ne
 Register-ScheduledTask -TaskName 'LiveSkyLockScreen' -Force -Trigger $quarter `
     -Action (Hidden $lock "-Url `"$url`"") -Principal $principal -Settings $taskSettings | Out-Null
 Start-ScheduledTask -TaskName 'LiveSkyLockScreen'
+
+# The screensaver: Lively's own .scr shows the moving sky while the PC idles. The timeout and the password
+# on wake stay as Windows (or the employer's policy) has them. Windows runs a .scr path with no spaces only.
+$saver = Join-Path $env:LOCALAPPDATA 'LiveSky'
+$scr = Join-Path $saver 'Lively.scr'
+New-Item -ItemType Directory -Force -Path $saver | Out-Null
+$zip = Join-Path $env:TEMP 'lively_utility_screensaver.zip'
+Invoke-WebRequest -UseBasicParsing -OutFile $zip `
+    'https://github.com/lively-community/lively/releases/download/v2.2.1.0/lively_utility_screensaver.zip'
+Expand-Archive $zip $saver -Force
+Remove-Item $zip
+if ((Get-FileHash $scr -Algorithm SHA256).Hash -ne 'AEEEDE258CBF10C79704167A2EFAB17EA75020F5F44C9389FCF82FF1DAEBFF51') {
+    Remove-Item $scr
+    throw 'Lively.scr does not match the v2.2.1.0 release'
+}
+Set-ItemProperty 'HKCU:\Control Panel\Desktop' -Name 'SCRNSAVE.EXE' -Value $scr
+Set-ItemProperty 'HKCU:\Control Panel\Desktop' -Name 'ScreenSaveActive' -Value '1'
