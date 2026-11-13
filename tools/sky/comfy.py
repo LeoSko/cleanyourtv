@@ -25,6 +25,8 @@ KEEP = (
     " Keep every object, the framing, the camera position and the composition exactly as they are."
     " No sun disc, no moon and no stars in the sky."
 )
+# Comfy-Org/Real-ESRGAN_repackaged, in ComfyUI/models/upscale_models.
+UPSCALER = "RealESRGAN_x4plus.safetensors"
 # The launcher draws the real sun, moon and stars: the variants only carry the light and the mood.
 PROMPTS = {
     "dawn": "Edit <Picture 1>. The same photograph at sunrise. The sun is just below the left edge of the"
@@ -41,6 +43,13 @@ PROMPTS = {
     " daytime colour and no red or orange glow remains on them. Warm lit windows, street lights and"
     " lamps only where the scene has them. Unlit nature stays dark." + KEEP,
 }
+# The wide (32:9) day picture for two side-by-side screens: the 16:9 day picture sits in the middle of a
+# grey canvas, and the edit paints the grey bands as more of the same place.
+OUTPAINT = (
+    "Edit <Picture 1>. The grey bands on the left and on the right are empty. Fill them by extending the"
+    " photograph to a wide panorama of the same place: the same land, water, sky, light and season,"
+    " continuing every line, shore and ridge without a seam. Keep the middle part exactly as it is."
+)
 # The day variant of a photo taken at sunrise, sunset or night: otherwise the screens show it all day.
 # It names no sun at all, and so leaves out KEEP: any mention of the sun, even "no sun", paints one in.
 DAYLIGHT = (
@@ -142,10 +151,17 @@ class Comfy:
         with urllib.request.urlopen(req, timeout=60) as r:
             return json.loads(r.read())["name"]
 
-    def edit(self, uploaded: str, prompt: str, seed: int, megapixels: float) -> bytes:
-        """Runs one edit and returns the PNG bytes."""
+    def edit(
+        self,
+        uploaded: str,
+        prompt: str,
+        seed: int,
+        megapixels: float,
+        size: tuple[int, int] | None = None,
+    ) -> bytes:
+        """Runs one edit and returns the PNG bytes; with size, AI-upscaled to exactly that size."""
         queued = self._json(
-            "/prompt", {"prompt": graph(uploaded, prompt, seed, megapixels)}
+            "/prompt", {"prompt": graph(uploaded, prompt, seed, megapixels, size)}
         )["prompt_id"]
         deadline = time.time() + 900
         while time.time() < deadline:
@@ -165,9 +181,19 @@ class Comfy:
         raise RuntimeError("ComfyUI edit took over 15 min")
 
 
-def graph(uploaded: str, prompt: str, seed: int, megapixels: float) -> dict:
-    """The workflow of p-h3-image_edit.json without the prompt upsampler, in ComfyUI's API format."""
-    return {
+def graph(
+    uploaded: str,
+    prompt: str,
+    seed: int,
+    megapixels: float,
+    size: tuple[int, int] | None = None,
+) -> dict:
+    """The workflow of p-h3-image_edit.json without the prompt upsampler, in ComfyUI's API format.
+
+    With size, Real-ESRGAN x4 upscales the edit and Lanczos brings it to exactly that size: an edit of a
+    wide picture comes out near 5300x1500, under the 7680x2160 of two 4K screens.
+    """
+    nodes = {
         "load": {"class_type": "LoadImage", "inputs": {"image": uploaded}},
         "scale": {
             "class_type": "ImageScaleToTotalPixels",
@@ -241,3 +267,24 @@ def graph(uploaded: str, prompt: str, seed: int, megapixels: float) -> dict:
             "inputs": {"images": ["decode", 0], "filename_prefix": "sky"},
         },
     }
+    if size:
+        nodes["upscaler"] = {
+            "class_type": "UpscaleModelLoader",
+            "inputs": {"model_name": UPSCALER},
+        }
+        nodes["upscale"] = {
+            "class_type": "ImageUpscaleWithModel",
+            "inputs": {"upscale_model": ["upscaler", 0], "image": ["decode", 0]},
+        }
+        nodes["fit"] = {
+            "class_type": "ImageScale",
+            "inputs": {
+                "image": ["upscale", 0],
+                "upscale_method": "lanczos",
+                "width": size[0],
+                "height": size[1],
+                "crop": "disabled",
+            },
+        }
+        nodes["save"]["inputs"]["images"] = ["fit", 0]
+    return nodes

@@ -53,22 +53,26 @@ function image(href) {
   return img.decode().then(() => img);
 }
 
-// One pack: scene.json and both masks now, each picture on first use; 4K pictures on a big screen.
+// One pack: scene.json and both masks now, each picture on first use; 4K pictures on a big screen. A
+// surface wider than 2.5:1 (two screens side by side) takes the pack's 32:9 wide set when it has one.
 async function loadPack(id, rev) {
   const extra = `&rev=${rev}`;
-  const [scene, sky, depth] = await Promise.all([getJson(url(`${id}/scene.json`, extra)),
-    image(url(`${id}/sky.png`, extra)), image(url(`${id}/depth.png`, extra))]);
+  const scene = await getJson(url(`${id}/scene.json`, extra));
+  const wide = innerWidth / innerHeight > 2.5 && scene.wide;
+  const dir = wide ? `${id}/wide` : id;
+  const [sky, depth] = await Promise.all([image(url(`${dir}/sky.png`, extra)), image(url(`${dir}/depth.png`, extra))]);
   const suffix = Math.max(screen.width, innerWidth) * devicePixelRatio > 2000 ? '_4k' : '';
   const pictures = new Map();
   const picture = (variant) => {
     if (!pictures.has(variant)) {
-      const loading = image(url(`${id}/${variant}${suffix}.jpg`, extra));
+      const loading = image(url(`${dir}/${variant}${suffix}.jpg`, extra));
       loading.catch(() => pictures.delete(variant));
       pictures.set(variant, loading);
     }
     return pictures.get(variant);
   };
-  return { id, rev, horizon: Number(scene.horizon ?? 0.5), sky, depth, picture };
+  const horizon = Number((wide || scene).horizon ?? 0.5);
+  return { id, rev, horizon, aspect: wide ? 32 / 9 : 16 / 9, sky, depth, picture };
 }
 
 async function fetchWeather() {

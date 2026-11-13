@@ -37,7 +37,8 @@ VISION = os.getenv("SKY_VISION_MODEL", "huihui_ai/qwen3-vl-abliterated:8b-instru
 GPU = os.getenv("GPU_BROKER", str(Path.home() / ".local/bin/gpu"))
 LEASE = ["sky", "--prio", "6", "--mib", "14000"]
 FULL = (3840, 2160)
-SCREEN = (1920, 1080)
+# Two 4K screens side by side (the PCs): the wide pack in <pid>/wide.
+WIDE = (7680, 2160)
 EDIT_MEGAPIXELS = 8.0
 # An edit that re-frames the scene ghosts in the blend; the night's own ECC sits near 0.55-0.6.
 MIN_ECC = 0.45
@@ -76,9 +77,11 @@ def crop_16_9(image: Image.Image) -> Image.Image:
 
 
 def save_jpg(pack: Path, name: str, rgb: np.ndarray):
+    """name_4k.jpg at full size, and name.jpg at half size for a 1080p screen."""
     image = Image.fromarray(rgb)
     image.save(pack / f"{name}_4k.jpg", quality=90)
-    image.resize(SCREEN, Image.LANCZOS).save(pack / f"{name}.jpg", quality=88)
+    half = (image.width // 2, image.height // 2)
+    image.resize(half, Image.LANCZOS).save(pack / f"{name}.jpg", quality=88)
 
 
 def source_image(pid: str, url: str) -> Image.Image:
@@ -154,14 +157,53 @@ def make(
                 if ok:
                     break
             save_jpg(pack, "day", aligned)
+    return finish(pack, day_image, uploaded, server)
+
+
+def make_wide(pid: str, server: comfy.Comfy) -> Path | None:
+    """Builds WORK/<pid>/wide, the pack at WIDE: the day picture widened by an AI edit, its centre the 16:9
+    day picture itself, then the same variants and masks. None when a game or a better job takes the GPU."""
+    pack = WORK / pid / "wide"
+    pack.mkdir(exist_ok=True)
+    day16 = Image.open(WORK / pid / "day_4k.jpg").convert("RGB")
+    left = (WIDE[0] - day16.width) // 2
+    if not (pack / "day.jpg").is_file():
+        if gpu_yield():
+            return None
+        canvas = Image.new("RGB", WIDE, (128, 128, 128))
+        canvas.paste(day16, (left, 0))
+        canvas.save(pack / f"{pid}_outpaint.jpg", quality=95)
+        uploaded = server.upload(pack / f"{pid}_outpaint.jpg")
+        wide = Image.open(
+            io.BytesIO(server.edit(uploaded, comfy.OUTPAINT, 1, EDIT_MEGAPIXELS, WIDE))
+        ).convert("RGB")
+        # The middle stays the sharp original; a soft edge 160 px wide hides the join.
+        edge = Image.linear_gradient("L").rotate(90).resize((160, WIDE[1]))
+        mask = Image.new("L", day16.size, 255)
+        mask.paste(edge.transpose(Image.FLIP_LEFT_RIGHT), (0, 0))
+        mask.paste(edge, (day16.width - 160, 0))
+        wide.paste(day16, (left, 0), mask)
+        save_jpg(pack, "day", np.asarray(wide))
+        print(f"{pid}: wide day painted", flush=True)
+    day_image = Image.open(pack / "day_4k.jpg").convert("RGB")
+    day_image.save(pack / f"{pid}_edit.jpg", quality=95)
+    return finish(pack, day_image, server.upload(pack / f"{pid}_edit.jpg"), server)
+
+
+def finish(
+    pack: Path, day_image: Image.Image, uploaded: str, server: comfy.Comfy
+) -> Path | None:
+    """The time-of-day variants of the pack's day picture, its sky mask, depth map and scene.json."""
+    day = np.asarray(day_image)
+    size = WIDE if day_image.size == WIDE else None
     for seed, (name, prompt) in enumerate(comfy.PROMPTS.items(), start=1):
         if (pack / f"{name}.jpg").is_file():
             continue
         if gpu_yield():
-            print(f"{pid}: {name} waits for the next run", flush=True)
+            print(f"{pack}: {name} waits for the next run", flush=True)
             return None
-        aligned, score = best_edit(server, uploaded, prompt, seed, day)
-        print(f"{pid}: {name} aligned, ECC {score:.3f}", flush=True)
+        aligned, score = best_edit(server, uploaded, prompt, seed, day, size)
+        print(f"{pack}: {name} aligned, ECC {score:.3f}", flush=True)
         save_jpg(pack, name, aligned)
     sky = layers.sky_mask(day_image)
     Image.fromarray(sky).save(pack / "sky.png")
@@ -169,13 +211,20 @@ def make(
     old = pack / "scene.json"
     rev = json.loads(old.read_text())["rev"] + 1 if old.is_file() else 1
     old.write_text(
-        json.dumps({"id": pid, "rev": rev, "horizon": round(layers.horizon(sky), 4)})
+        json.dumps(
+            {"id": pack.name, "rev": rev, "horizon": round(layers.horizon(sky), 4)}
+        )
     )
     return pack
 
 
 def best_edit(
-    server: comfy.Comfy, uploaded: str, prompt: str, seed: int, day: np.ndarray
+    server: comfy.Comfy,
+    uploaded: str,
+    prompt: str,
+    seed: int,
+    day: np.ndarray,
+    size: tuple[int, int] | None = None,
 ):
     """The edit that keeps the framing best: up to TRIES seeds, stopping at the first with ECC >= MIN_ECC."""
     best = None
@@ -183,7 +232,9 @@ def best_edit(
         edited = np.asarray(
             Image.open(
                 io.BytesIO(
-                    server.edit(uploaded, prompt, seed + 10 * attempt, EDIT_MEGAPIXELS)
+                    server.edit(
+                        uploaded, prompt, seed + 10 * attempt, EDIT_MEGAPIXELS, size
+                    )
                 )
             ).convert("RGB")
         )
@@ -195,6 +246,16 @@ def best_edit(
     return best
 
 
+def pack_files(pack: Path) -> list[Path]:
+    """The files the screens read: scene.json, the masks and each variant in both sizes."""
+    return [
+        p
+        for p in pack.iterdir()
+        if p.name in {"scene.json", "sky.png", "depth.png"}
+        or p.stem.split("_")[0] in comfy.PROMPTS.keys() | {"day"}
+    ]
+
+
 def upload(pack: Path, newest_first: list[str]):
     """Copies the pack into a temp directory on contabo, renames it into place and lists it in index.json.
 
@@ -202,15 +263,16 @@ def upload(pack: Path, newest_first: list[str]):
     and Next walks the list (tg-intel dash_tv.sky_next).
     """
     pid = pack.name
-    files = [
-        p
-        for p in pack.iterdir()
-        if p.name in {"scene.json", "sky.png", "depth.png"}
-        or p.stem.split("_")[0] in comfy.PROMPTS.keys() | {"day"}
-    ]
     tmp = f"{REMOTE}/.{pid}.part"
-    subprocess.run(["ssh", HOST, f"rm -rf {tmp} && mkdir -p {tmp}"], check=True)
-    subprocess.run(["scp", "-q", *map(str, files), f"{HOST}:{tmp}/"], check=True)
+    subprocess.run(["ssh", HOST, f"rm -rf {tmp} && mkdir -p {tmp}/wide"], check=True)
+    subprocess.run(
+        ["scp", "-q", *map(str, pack_files(pack)), f"{HOST}:{tmp}/"], check=True
+    )
+    if (pack / "wide" / "scene.json").is_file():
+        wide = pack_files(pack / "wide")
+        subprocess.run(
+            ["scp", "-q", *map(str, wide), f"{HOST}:{tmp}/wide/"], check=True
+        )
     rev = json.loads((pack / "scene.json").read_text())["rev"]
     script = (
         "import json, os, shutil, sys\n"
@@ -256,6 +318,7 @@ def main():
         if args.only
         or not all((WORK / pid / f"{v}.jpg").is_file() for v in VARIANTS)
         or not (WORK / pid / "scene.json").is_file()
+        or not (WORK / pid / "wide" / "scene.json").is_file()
     }
     if (
         not todo
@@ -275,8 +338,14 @@ def main():
     with comfy.Comfy() as server:
         for pid, image in images.items():
             pack = make(pid, image, daylight[pid], server)
-            if pack is None:
+            if pack is None or make_wide(pid, server) is None:
                 return
+            # scene.json names the wide pack's horizon, and its new rev makes the screens load it.
+            scene = json.loads((pack / "scene.json").read_text())
+            wide = json.loads((pack / "wide" / "scene.json").read_text())
+            scene["rev"] += 1
+            scene["wide"] = {"horizon": wide["horizon"]}
+            (pack / "scene.json").write_text(json.dumps(scene))
             if not args.no_upload:
                 upload(pack, list(bing))
 

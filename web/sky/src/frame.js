@@ -48,13 +48,13 @@ function ellipse(ctx, oval, color, alpha) {
   ctx.restore();
 }
 
-// One pack on one surface. pack: {horizon, picture(variant) -> Promise<Image>, sky, depth (Images)}.
+// One pack on one surface. pack: {horizon, aspect, picture(variant) -> Promise<Image>, sky, depth (Images)}.
 export class SkyFrame {
   constructor(pack, width, height, facing) {
     this.pack = pack;
     this.width = width;
     this.height = height;
-    this.cut = SkyModel.crop(16 / 9, width, height);
+    this.cut = SkyModel.crop(pack.aspect, width, height);
     this.sky = skyMask(pack.sky, false, this.cut, 0xffffff);
     this.fog = skyMask(pack.depth, true, this.cut, 0xc8cdd2);
     this.projection = SkyModel.projection(width, height, this.cut, pack.horizon, facing);

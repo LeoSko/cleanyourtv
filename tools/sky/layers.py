@@ -7,7 +7,6 @@ import torch
 from PIL import Image
 from transformers import pipeline
 
-MASK_SIZE = (960, 540)
 # ADE20K has a "sky" class; the SegFormer B5 checkpoint is open and small enough to share the GPU.
 SEGMENTER = "nvidia/segformer-b5-finetuned-ade-640-640"
 DEPTH = "depth-anything/Depth-Anything-V2-Small-hf"
@@ -17,22 +16,27 @@ def _device():
     return 0 if torch.cuda.is_available() else -1
 
 
+def mask_size(day: Image.Image) -> tuple[int, int]:
+    """The masks are a quarter of the picture: 960x540 for 16:9 4K, 1920x540 for the wide 32:9."""
+    return day.width // 4, day.height // 4
+
+
 def sky_mask(day: Image.Image) -> np.ndarray:
-    """8-bit sky mask at MASK_SIZE, 255 for sky, with a soft edge."""
+    """8-bit sky mask at mask_size, 255 for sky, with a soft edge."""
     segment = pipeline("image-segmentation", model=SEGMENTER, device=_device())
-    small = day.resize(MASK_SIZE, Image.LANCZOS)
+    small = day.resize(mask_size(day), Image.LANCZOS)
     sky = next((s["mask"] for s in segment(small) if s["label"] == "sky"), None)
     if sky is None:
-        return np.zeros(MASK_SIZE[::-1], np.uint8)
+        return np.zeros(mask_size(day)[::-1], np.uint8)
     mask = np.asarray(sky, np.uint8)
     return cv2.GaussianBlur(mask, (0, 0), 1.5)
 
 
 def depth_map(day: Image.Image, sky: np.ndarray) -> np.ndarray:
-    """8-bit depth at MASK_SIZE: 255 is near, 0 far; the sky is 0."""
+    """8-bit depth at mask_size: 255 is near, 0 far; the sky is 0."""
     estimate = pipeline("depth-estimation", model=DEPTH, device=_device())
     rel = np.asarray(
-        estimate(day.resize(MASK_SIZE, Image.LANCZOS))["depth"], np.float32
+        estimate(day.resize(mask_size(day), Image.LANCZOS))["depth"], np.float32
     )
     rel = (rel - rel.min()) / max(float(np.ptp(rel)), 1e-6)
     return (rel * 255 * (1 - sky / 255.0)).astype(np.uint8)
