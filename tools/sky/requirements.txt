@@ -3,3 +3,4 @@ transformers
 opencv-python-headless
 pillow
 numpy
+pytest
