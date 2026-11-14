@@ -25,12 +25,23 @@ function cloudTexture() {
   return canvas;
 }
 
-// The clouds' underside lit near the sun's x in the twilight; null when there is no glow to catch.
-function underside(frame, shown, clouds) {
-  const alpha = shown.glow.strength * Twilight.cloudCatch(clouds) * 0.6;
-  if (alpha <= 0.01) return null;
+// Light on the clouds only: the underside lit near the sun's x in the twilight, and by day the clouds
+// thinned over the sun's disc with a bright rim around it (WeatherLayer.java lightClouds).
+function cloudLights(frame, shown, fx) {
+  const lights = [];
   const p = frame.projection;
-  return { x: p.x(shown.sun.az), y: p.horizonY, r: 70 * p.scale, color: shown.glow.color, alpha };
+  const sunX = p.x(shown.sun.az);
+  const alpha = shown.glow.strength * Twilight.cloudCatch(fx.clouds) * 0.6;
+  if (alpha > 0.01) {
+    lights.push({ x: sunX, y: p.horizonY, r: 70 * p.scale, color: shown.glow.color, alpha, op: 'source-atop' });
+  }
+  if (shown.sun.alt > -1 && !fx.overcast) {
+    const u = unit(p);
+    const sunY = p.y(shown.sun.alt);
+    lights.push({ x: sunX, y: sunY, r: 170 * u, color: 0xfff6e0, alpha: 0.7, op: 'source-atop' });
+    lights.push({ x: sunX, y: sunY, r: 45 * u, color: 0x000000, alpha: 0.9, op: 'destination-out' });
+  }
+  return lights;
 }
 
 // A flash every 6 to 20 seconds: a bright stroke and a weaker flicker after it.
@@ -65,7 +76,7 @@ export class WeatherLayer {
     this.fx = SkyModel.CALM;
     this.texture = null;
     this.clouds = null;
-    this.cloudGlow = null;
+    this.cloudLights = [];
     this.cloudLayer = null;
     this.lastFrame = 0;
     this.cloudOffset = 0;
@@ -85,7 +96,7 @@ export class WeatherLayer {
     this.rain.set(effects.rainDrops, day);
     this.glass.set(shown.canvas, Math.min(1, effects.rainDrops / 650), ctx);
     if (recount) this.flakes.forEach((f) => this.respawn(f, frame, this.random() * frame.height));
-    this.cloudGlow = underside(frame, shown, effects.clouds);
+    this.cloudLights = cloudLights(frame, shown, effects);
     if (effects.clouds <= 0.05) return;
     if (!this.texture) this.texture = cloudTexture();
     const base = SkyModel.lerpColor(0x262c3a, 0xeef0f4, day);
@@ -110,9 +121,8 @@ export class WeatherLayer {
     c.globalAlpha = this.fx.clouds * 0.85;
     for (let x = this.cloudOffset - tile; x < width; x += tile) c.drawImage(this.clouds, x, 0, tile, band);
     c.globalAlpha = 1;
-    const g = this.cloudGlow;
-    if (g) {
-      c.globalCompositeOperation = 'source-atop';
+    for (const g of this.cloudLights) {
+      c.globalCompositeOperation = g.op;
       c.fillStyle = radial(c, g.x, g.y, g.r, g.color, [[0, g.alpha], [1, 0]]);
       c.fillRect(0, 0, width, band);
     }

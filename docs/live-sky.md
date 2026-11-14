@@ -60,7 +60,8 @@ Pictures are center-cropped to the screen aspect, so a portrait phone shows the 
 A body under the horizon or out of the screen is not drawn. Bodies draw only in the sky (`sky.png`), so
 the hills and the buildings cover them as they set.
 
-- Sun: disc and glow, when `h` is above -1.
+- Sun: disc and glow, when `h` is above -1. Partial clouds dim it by at most 30 percent, and the cloud
+  layer thins over the disc with a bright rim around it, so the sun shows through. Overcast hides it.
 - Moon: disc with the real phase and the bright limb toward the sun.
 - Planets: Mercury, Venus, Mars, Jupiter, Saturn as points sized by magnitude, when the sky is dark enough.
 - Stars: the bright-star catalog to magnitude 4.5, at real positions, with a slow twinkle, when `h` is

@@ -40,15 +40,18 @@ function disc(ctx, x, y, r, style) {
   ctx.fill();
 }
 
+// How much partial clouds dim the sun: it stays a bright disc, and weather.js thins the clouds over it.
+const SUN_CLOUD_DIM = 0.3;
+
 function drawSun(ctx, p, sun, through) {
   const u = unit(p);
   const x = p.x(sun.az), y = p.y(sun.alt);
-  const glow = 90 * u;
+  const glow = 160 * u;
   if (x < -glow || x > p.width + glow || y > p.height + glow) return;
   // Warmer and redder as it nears the horizon.
   const color = SkyModel.lerpColor(0xff8a3c, 0xfff2c8, Math.max(0, Math.min(1, sun.alt / 12)));
-  disc(ctx, x, y, glow, radial(ctx, x, y, glow, color, [[0, 0.75 * through], [0.25, 0.25 * through], [1, 0]]));
-  disc(ctx, x, y, 11 * u, SkyModel.rgba(SkyModel.lerpColor(color, 0xffffff, 0.6), through));
+  disc(ctx, x, y, glow, radial(ctx, x, y, glow, color, [[0, 0.9 * through], [0.2, 0.35 * through], [1, 0]]));
+  disc(ctx, x, y, 16 * u, SkyModel.rgba(SkyModel.lerpColor(color, 0xffffff, 0.6), through));
 }
 
 // The lit part of a disc with the bright limb toward +x; the terminator is a half ellipse whose width runs
@@ -90,7 +93,7 @@ export function draw(ctx, p, place, fx) {
   const through = 1 - fx.clouds * 0.7;
   const sunEq = Ephemeris.sun(jd);
   const sun = Ephemeris.horizontal(sunEq, jd, lat, lon);
-  if (sun.alt > -1) drawSun(ctx, p, sun, through);
+  if (sun.alt > -1) drawSun(ctx, p, sun, 1 - fx.clouds * SUN_CLOUD_DIM);
   drawMoon(ctx, p, { place, sunEq, sunAlt: sun.alt, through });
   const limit = SkyModel.limitingMagnitude(sun.alt);
   Planets.at(jd).forEach((planet, i) => {
