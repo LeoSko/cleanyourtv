@@ -217,7 +217,8 @@ final class Kodi {
         return new JSONObject().put("method", "Player.Open").put("params", params);
     }
 
-    private static JSONObject windowCall(String directory) throws JSONException {
+    /** Opens {@code directory} in Kodi's Videos window; RemoteKeys opens a remote button's folder with it. */
+    static JSONObject windowCall(String directory) throws JSONException {
         return new JSONObject().put("method", "GUI.ActivateWindow").put("params", new JSONObject()
                 .put("window", "videos").put("parameters", new JSONArray().put(directory).put("return")));
     }

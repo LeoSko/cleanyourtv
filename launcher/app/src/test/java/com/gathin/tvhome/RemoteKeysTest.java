@@ -1,6 +1,13 @@
 package com.gathin.tvhome;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
@@ -35,5 +42,21 @@ public class RemoteKeysTest {
     @Test public void theLastEntryForAKeycodeWins() {
         Map<Integer, String> keys = parse("190:a.b", "190:c.d");
         assertEquals("c.d", keys.get(190));
+    }
+
+    /** The projector's theme (FLEET-143): the VALERION remote's Settings and app buttons, as logged on the TV. */
+    @Test public void visionmasterThemeMapsTheRemoteButtons() throws IOException {
+        String json = new String(Files.readAllBytes(Paths.get("../../themes/visionmaster/config.json")), "UTF-8");
+        Matcher block = Pattern.compile("\"app_keys\"\\s*:\\s*\\[([^\\]]*)]").matcher(json);
+        assertTrue(block.find());
+        List<String> entries = new ArrayList<>();
+        Matcher entry = Pattern.compile("\"([^\"]*)\"").matcher(block.group(1));
+        while (entry.find()) entries.add(entry.group(1));
+        Map<Integer, String> keys = parse(entries.toArray(new String[0]));
+        assertEquals("kodi:plugin://video.kino.pub/", keys.get(265));            // Netflix: kino.pub
+        assertEquals("org.smarttube.beta", keys.get(190));                       // YouTube: SmartTube
+        assertEquals("kodi:plugin://plugin.video.jacktook/", keys.get(295));     // Prime Video: Stremio
+        assertEquals("kodi:videodb://movies/titles/", keys.get(607));            // Disney+: Movies
+        assertTrue(Pattern.compile("\"settings_key_keycodes\"\\s*:\\s*\\[\\s*83\\s*]").matcher(json).find());
     }
 }

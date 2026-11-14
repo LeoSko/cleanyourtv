@@ -3,6 +3,7 @@ package com.gathin.tvhome;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.util.Log;
 import android.view.KeyEvent;
 
 import java.util.Arrays;
@@ -13,8 +14,9 @@ import java.util.function.ToIntFunction;
 /**
  * Remote buttons that only the stock launcher answered, for InputKeyService and HomeKeyService: app_keys
  * (config.xml or a theme) maps a keycode to the app it opens, as "190:com.google.android.youtube.tv" or
- * "KEYCODE_BUTTON_3:com.google.android.youtube.tv". One map for both services; whichever filters the key first
- * consumes it.
+ * "KEYCODE_BUTTON_3:com.google.android.youtube.tv". The target can also be a Kodi folder, "kodi:" plus its path
+ * (FLEET-143: the projector remote's Netflix button opens kino.pub in Kodi). One map for both services;
+ * whichever filters the key first consumes it.
  */
 final class RemoteKeys {
     private RemoteKeys() { }
@@ -53,10 +55,21 @@ final class RemoteKeys {
         return keys;
     }
 
-    /** Opens an app from a remote button: its TV entry if it has one, else its phone entry. */
-    static void launch(Context ctx, String pkg) {
-        Intent open = ctx.getPackageManager().getLeanbackLaunchIntentForPackage(pkg);
-        if (open == null) open = ctx.getPackageManager().getLaunchIntentForPackage(pkg);
+    /** A target that opens a Kodi folder instead of an app: "kodi:plugin://video.kino.pub/". */
+    static final String KODI = "kodi:";
+
+    /** Opens a remote button's target: a Kodi folder, or an app (its TV entry if it has one, else its phone entry). */
+    static void launch(Context ctx, String target) {
+        if (target.startsWith(KODI)) {
+            try {
+                Kodi.open(ctx, Kodi.windowCall(target.substring(KODI.length())));
+            } catch (org.json.JSONException e) {
+                Log.w("RemoteKeys", "kodi target " + target + ": " + e);
+            }
+            return;
+        }
+        Intent open = ctx.getPackageManager().getLeanbackLaunchIntentForPackage(target);
+        if (open == null) open = ctx.getPackageManager().getLaunchIntentForPackage(target);
         if (open == null) return;
         try {
             ctx.startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
