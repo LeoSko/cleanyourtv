@@ -9,6 +9,9 @@ import { GlassDrops } from './glass.js';
 const MAX_PARTICLES = 350;
 
 // Soft blobs on a 512x256 texture that wraps left to right, so the tiles join without a seam.
+// The cloud layer's opacity per unit of cover: more turns the blue gaps grey (FLEET-362).
+const CLOUD_OPACITY = 0.6;
+
 function cloudTexture() {
   const { canvas, ctx } = layer(512, 256);
   const r = seeded(11);
@@ -114,7 +117,7 @@ export class WeatherLayer {
     const { width, height, projection: p } = frame;
     const band = Math.max(1, Math.min(height, p.horizonY * 1.05));
     const tile = width * 0.8;
-    const opacity = this.fx.clouds * 0.85;
+    const opacity = this.fx.clouds * CLOUD_OPACITY;
     const out = new Float32Array(w * h);
     for (let y = 0; y < h; y++) {
       const sy = (y + 0.5) * height / h;
@@ -144,7 +147,7 @@ export class WeatherLayer {
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, lw, lh);
     c.setTransform(lw / width, 0, 0, lh / height, 0, 0);
-    c.globalAlpha = this.fx.clouds * 0.85;
+    c.globalAlpha = this.fx.clouds * CLOUD_OPACITY;
     for (let x = this.cloudOffset - tile; x < width; x += tile) c.drawImage(this.clouds, x, 0, tile, band);
     c.globalAlpha = 1;
     for (const g of this.cloudLights) {

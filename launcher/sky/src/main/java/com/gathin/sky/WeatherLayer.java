@@ -25,6 +25,8 @@ import java.util.Random;
 final class WeatherLayer {
     private static final int MAX_PARTICLES = 350;
     private static final float ONE_PX_SCALE = 1920 / 180f;
+    /** The cloud layer's opacity per unit of cover: more turns the blue gaps grey (FLEET-362). */
+    private static final float CLOUD_OPACITY = 0.6f;
     private static final int TEXTURE_W = 512;
     private static final int TEXTURE_H = 256;
 
@@ -114,7 +116,7 @@ final class WeatherLayer {
         if (fx.clouds <= 0.05f || cloudAlpha == null) return null;
         float band = band(frame);
         float tile = frame.width * 0.8f;
-        float opacity = fx.clouds * 0.85f;
+        float opacity = fx.clouds * CLOUD_OPACITY;
         float[] out = new float[w * h];
         for (int y = 0; y < h; y++) {
             float sy = (y + 0.5f) * frame.height / h;
@@ -138,7 +140,7 @@ final class WeatherLayer {
         cloudOffset = ((cloudOffset + drift * dt) % tile + tile) % tile;
         int saved = canvas.saveLayer(0, 0, frame.width, band, null);
         bitmapPaint.setColor(cloudColor);
-        bitmapPaint.setAlpha(Math.round(fx.clouds * 0.85f * 255));
+        bitmapPaint.setAlpha(Math.round(fx.clouds * CLOUD_OPACITY * 255));
         for (float x = cloudOffset - tile; x < frame.width; x += tile) {
             dst.set(x, 0, x + tile, band);
             canvas.drawBitmap(cloudTexture, null, dst, bitmapPaint);

@@ -40,9 +40,9 @@ public class AmbientTest {
     @Test
     public void dayShadeKeepsTheSkyColour() {
         float[] v = look(30, 0, 0.4f, 0.4f, 0.4f).v;
-        assertTrue(v[Ambient.Look.SHADE_TOP] <= 0.45f);
-        assertTrue(v[Ambient.Look.SHADE_MIDDLE] <= 0.1f);
-        assertTrue(v[Ambient.Look.SHADE_BOTTOM] <= 0.55f);
+        assertTrue(v[Ambient.Look.SHADE_TOP] <= 0.25f);
+        assertTrue(v[Ambient.Look.SHADE_MIDDLE] <= 0.01f);
+        assertTrue(v[Ambient.Look.SHADE_BOTTOM] <= 0.45f);
     }
 
     @Test

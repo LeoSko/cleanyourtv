@@ -118,11 +118,11 @@ public final class SkyModel {
     static final float NIGHT_DIM = 0.45f;
 
     /**
-     * The black veil over the picture, 0 to 1: clouds dull it, and night darkens it from the end of civil
+     * The black veil over the picture, 0 to 1: an overcast sky dulls it, and night darkens it from the end of civil
      * twilight (-6 degrees) to astronomical night (-18). The sun and the stars draw over it.
      */
     static float dim(Effects fx, double sunAlt) {
-        float weather = fx.overcast ? 0.3f : fx.clouds * 0.15f;
+        float weather = fx.overcast ? 0.3f : 0;
         float night = NIGHT_DIM * (float) Math.max(0, Math.min(1, (-6 - sunAlt) / 12));
         return 1 - (1 - weather) * (1 - night);
     }

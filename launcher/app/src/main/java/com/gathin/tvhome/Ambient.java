@@ -115,9 +115,9 @@ final class Ambient {
         float bottomGlare = clamp((light.bottom - 0.45f) / 0.4f);
         return new Look(light.glowColor,
                 1 - 0.27f * night, 1 - 0.15f * night, 1 - 0.15f * night,
-                clamp(0.45f - 0.30f * night + 0.20f * topGlare),
-                clamp(0.10f - 0.10f * night + 0.10f * middleGlare),
-                clamp(0.55f - 0.30f * night + 0.15f * bottomGlare),
+                clamp(0.25f - 0.20f * night + 0.25f * topGlare),
+                clamp(0.05f * middleGlare),
+                clamp(0.45f - 0.25f * night + 0.15f * bottomGlare),
                 clamp(0.85f - 0.25f * night + 0.15f * middleGlare + 0.15f * (1 - night)),
                 light.glowStrength * 0.35f,
                 clamp((light.top - 0.3f) / 0.4f),
