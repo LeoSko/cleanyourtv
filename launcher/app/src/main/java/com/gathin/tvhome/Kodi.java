@@ -42,6 +42,7 @@ final class Kodi {
     /** How long a card waits for a Kodi that it just started to answer. */
     private static final long START_WAIT_MS = 40_000;
     private static final String JACKTOOK = "plugin://plugin.video.jacktook/?action=";
+    private static final String MODAL = "System.HasActiveModalDialog";
     private static final int STREMIO_DAYS = 30;
     private static final int MAX_STREMIO = 5;
     /** The braces of a JSON object, as code points (readObject counts them). */
@@ -231,7 +232,8 @@ final class Kodi {
 
     /**
      * Brings Kodi to the front, then sends the card's call once Kodi answers: at once when it runs,
-     * after its start-up otherwise.
+     * after its start-up otherwise. An open dialog (an add-on's message) blocks GUI.ActivateWindow, so Back
+     * closes it first (FLEET-143).
      */
     static void open(Context context, JSONObject call) {
         PackageManager pm = context.getPackageManager();
@@ -243,6 +245,7 @@ final class Kodi {
             long deadline = System.currentTimeMillis() + START_WAIT_MS;
             while (System.currentTimeMillis() < deadline) {
                 try {
+                    closeDialogs();
                     call(call.getString("method"), call.optJSONObject("params"));
                     return;
                 } catch (IOException e) {
@@ -258,6 +261,14 @@ final class Kodi {
             }
             Log.w(TAG, "Kodi did not answer: " + call);
         }, "kodi-open").start();
+    }
+
+    /** Back on each modal dialog Kodi shows, three at most. */
+    private static void closeDialogs() throws IOException, JSONException {
+        JSONObject ask = new JSONObject().put("booleans", new JSONArray().put(MODAL));
+        for (int i = 0; i < 3 && ((JSONObject) call("XBMC.GetInfoBooleans", ask)).optBoolean(MODAL); i++) {
+            call("Input.Back", null);
+        }
     }
 
     /** Picture URLs from Kodi's art in this order; only web ones (a file share needs Kodi's own access). */
