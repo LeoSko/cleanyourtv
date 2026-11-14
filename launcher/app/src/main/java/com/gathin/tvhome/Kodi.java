@@ -189,7 +189,7 @@ final class Kodi {
             String play = lastFile.get(tmdb);
             JSONObject open;
             if (play != null) open = playCall(new JSONObject().put("file", play), null);
-            else if ("directory".equals(o.optString("filetype"))) open = windowCall(file);
+            else if ("directory".equals(o.optString("filetype"))) open = windowCall(file, true);
             else open = playCall(new JSONObject().put("file", file), null);
             out.add(new Watching(Watching.Source.STREMIO, "jt:" + tmdb, label.substring(0, dash), "",
                     art(o.optJSONObject("art"), "tvshow.landscape", "fanart", "landscape", "poster", "thumb"),
@@ -217,10 +217,16 @@ final class Kodi {
         return new JSONObject().put("method", "Player.Open").put("params", params);
     }
 
-    /** Opens {@code directory} in Kodi's Videos window; RemoteKeys opens a remote button's folder with it. */
-    static JSONObject windowCall(String directory) throws JSONException {
+    /**
+     * Opens {@code directory} in Kodi's Videos window. With {@code back}, Back leaves Kodi's Videos window at
+     * once ("return"). A remote button's folder (RemoteKeys) goes without it: with "return", Kodi kept its last
+     * folder instead of kino.pub's root (FLEET-143).
+     */
+    static JSONObject windowCall(String directory, boolean back) throws JSONException {
+        JSONArray parameters = new JSONArray().put(directory);
+        if (back) parameters.put("return");
         return new JSONObject().put("method", "GUI.ActivateWindow").put("params", new JSONObject()
-                .put("window", "videos").put("parameters", new JSONArray().put(directory).put("return")));
+                .put("window", "videos").put("parameters", parameters));
     }
 
     /**

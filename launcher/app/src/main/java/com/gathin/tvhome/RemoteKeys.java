@@ -62,7 +62,7 @@ final class RemoteKeys {
     static void launch(Context ctx, String target) {
         if (target.startsWith(KODI)) {
             try {
-                Kodi.open(ctx, Kodi.windowCall(target.substring(KODI.length())));
+                Kodi.open(ctx, Kodi.windowCall(target.substring(KODI.length()), false));
             } catch (org.json.JSONException e) {
                 Log.w("RemoteKeys", "kodi target " + target + ": " + e);
             }
