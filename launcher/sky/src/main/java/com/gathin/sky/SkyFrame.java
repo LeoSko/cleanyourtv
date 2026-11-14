@@ -89,7 +89,11 @@ final class SkyFrame {
         if (dim > 0) canvas.drawColor(Math.round(dim * 255) << 24);
         drawBodies(canvas, jd, lat, lon, fx);
         bodies.stars(stars, projection, jd, lat, lon, sun.alt, fx, sky);
-        light = SkyLight.measure(frame, sun.alt, glow);
+        float sunX = projection.x(sun.az);
+        float sunY = projection.y(sun.alt);
+        boolean sunShows = sun.alt > -1 && !fx.overcast && sunX >= 0 && sunX < width && sunY >= 0
+                && sky.at(sunX, sunY, width, height) > 0.5f;
+        light = SkyLight.measure(frame, sun.alt, glow, sunShows ? sunX : Float.NaN, sunShows ? sunY : Float.NaN);
         back = 1 - back;
         return frame;
     }

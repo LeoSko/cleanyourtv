@@ -12,7 +12,7 @@ import static org.junit.Assert.assertTrue;
 public class AmbientTest {
 
     private static Ambient.Look look(double sunAlt, float glow, float top, float middle, float bottom) {
-        return Ambient.look(new SkyLight(sunAlt, 0xFFFF5428, glow, top, middle, bottom));
+        return Ambient.look(new SkyLight(sunAlt, 0xFFFF5428, glow, top, middle, bottom, Float.NaN, Float.NaN));
     }
 
     @Test

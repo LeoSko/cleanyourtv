@@ -3,6 +3,12 @@ package com.gathin.tvhome;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import android.graphics.RadialGradient;
+import android.graphics.Shader;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
@@ -36,7 +42,7 @@ final class DailyWallpaper {
 
     private final ImageView image;
     /** Darker at the top and the bottom for the text and the dock; Ambient retunes it under the live sky. */
-    final View shade;
+    final Shade shade;
     private final Consumer<SkyLight> ambient;
     private boolean live;
     /** Null without a weather_location: the live sky needs the place. */
@@ -66,7 +72,7 @@ final class DailyWallpaper {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         sky = cfg.weatherLocation.isEmpty() ? null : LiveSky.create(context, root, 1, cfg, width, height, this::onLight);
         // Darker at the top (clock, weather, pills) and the bottom (dock); the middle keeps the picture.
-        shade = new View(context);
+        shade = new Shade(context);
         shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{0xB3000000, 0x4D000000, 0x4D000000, 0xC0000000}));
         shade.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -194,6 +200,8 @@ final class DailyWallpaper {
     /** A live sky frame ({@code light}) or none (null); Home's UI follows the light. */
     private void onLight(SkyLight light) {
         ambient.accept(light);
+        if (light != null) shade.sun(light.sunX, light.sunY);
+        else shade.sun(Float.NaN, Float.NaN);
         if ((light != null) != live) setLive(light != null);
     }
 
@@ -220,5 +228,48 @@ final class DailyWallpaper {
 
     private Bitmap decode(File source) {
         return Bitmaps.decode(source, width, height);
+    }
+
+    /**
+     * The shade over the picture, with a soft clear hole where the live sky draws the sun: under the dark top
+     * of the shade the disc otherwise reads as a grey dot (FLEET-360).
+     */
+    static final class Shade extends View {
+        private final Paint hole = new Paint();
+        private float sunX = Float.NaN;
+        private float sunY = Float.NaN;
+
+        Shade(Context context) {
+            super(context);
+            // DST_OUT needs the view's own layer, else it would punch through to the window.
+            setLayerType(LAYER_TYPE_HARDWARE, null);
+            hole.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
+        }
+
+        /** The sun's place in pixels, NaN when the sky shows no sun. */
+        void sun(float x, float y) {
+            if (Float.compare(x, sunX) == 0 && Float.compare(y, sunY) == 0) return;
+            sunX = x;
+            sunY = y;
+            reshade();
+            invalidate();
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+            reshade();
+        }
+
+        private void reshade() {
+            float r = 0.09f * getWidth();
+            hole.setShader(Float.isNaN(sunX) || r <= 0 ? null : new RadialGradient(sunX, sunY, r,
+                    new int[]{0xFF000000, 0xB3000000, 0x00000000}, new float[]{0, 0.35f, 1}, Shader.TileMode.CLAMP));
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            if (hole.getShader() == null) return;
+            canvas.drawCircle(sunX, sunY, 0.09f * getWidth(), hole);
+        }
     }
 }

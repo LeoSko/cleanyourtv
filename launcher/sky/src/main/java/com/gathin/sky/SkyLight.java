@@ -21,18 +21,24 @@ public final class SkyLight {
     public final float top;
     public final float middle;
     public final float bottom;
+    /** Where the sun's disc shows on the surface, in pixels; NaN when it does not show. */
+    public final float sunX;
+    public final float sunY;
 
-    public SkyLight(double sunAlt, int glowColor, float glowStrength, float top, float middle, float bottom) {
+    public SkyLight(double sunAlt, int glowColor, float glowStrength, float top, float middle, float bottom,
+                    float sunX, float sunY) {
         this.sunAlt = sunAlt;
         this.glowColor = glowColor;
         this.glowStrength = glowStrength;
         this.top = top;
         this.middle = middle;
         this.bottom = bottom;
+        this.sunX = sunX;
+        this.sunY = sunY;
     }
 
     /** Worker thread: measures {@code frame} on a 48x27 copy, never the full frame. */
-    static SkyLight measure(Bitmap frame, double sunAlt, Twilight.Glow glow) {
+    static SkyLight measure(Bitmap frame, double sunAlt, Twilight.Glow glow, float sunX, float sunY) {
         Bitmap small = Bitmap.createScaledBitmap(frame, SAMPLE_W, SAMPLE_H, true);
         int[] pixels = new int[SAMPLE_W * SAMPLE_H];
         small.getPixels(pixels, 0, SAMPLE_W, 0, 0, SAMPLE_W, SAMPLE_H);
@@ -40,7 +46,7 @@ public final class SkyLight {
         int topRows = Math.round(SAMPLE_H * TOP);
         int bottomRow = Math.round(SAMPLE_H * BOTTOM);
         return new SkyLight(sunAlt, glow.color, glow.strength, band(pixels, 0, topRows),
-                band(pixels, topRows, bottomRow), band(pixels, bottomRow, SAMPLE_H));
+                band(pixels, topRows, bottomRow), band(pixels, bottomRow, SAMPLE_H), sunX, sunY);
     }
 
     /** Mean Rec. 709 luminance of rows {@code from} to {@code to} (exclusive). */
