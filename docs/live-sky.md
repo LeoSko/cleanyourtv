@@ -48,11 +48,12 @@ the same place in every file. The variants show no sun disc, no moon and no star
 Each screen has a facing azimuth: the compass direction the viewer looks (`sky_facing`). The projector is
 on the south wall (180), the home PC desk faces west (270), the work PC desk faces east (90). Azimuth `A`
 (degrees from north, clockwise) and altitude `h` map to the screen as follows, with `W`, `H` the screen
-size, `wrap` mapping an angle to -180..180, and `d` the pixels per degree (`W / 180`, or `H / 180` on a
-portrait screen):
+size, `wrap` mapping an angle to -180..180, `d` the pixels per degree of azimuth (`W / 180`, or `H / 180`
+on a portrait screen), and `v = min(d, horizon * H / 90)` the pixels per degree of altitude:
 
 - `x = W / 2 + wrap(A - facing) * d`: for the projector, east (90) is the left edge and west (270) the right edge.
-- `y = horizon * H - h * d`: one degree has the same size on both axes.
+- `y = horizon * H - h * v`: the zenith fits on the screen, so the noon sun shows also under a high
+  horizon. Under a high horizon the altitude is squeezed.
 
 Pictures are center-cropped to the screen aspect, so a portrait phone shows the middle of the picture.
 

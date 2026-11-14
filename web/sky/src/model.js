@@ -58,13 +58,15 @@ export function projection(width, height, cut, horizon, facing) {
   const horizonY = (horizon - cut[1]) / (cut[3] - cut[1]) * height;
   const scale = Math.max(width, height) / 180;
   const x = (azimuth) => width / 2 + wrap180(azimuth - facing) * scale;
-  const y = (altitude) => horizonY - altitude * scale;
+  // Altitude fits the zenith above the horizon, so a high horizon still shows the noon sun.
+  const lift = Math.min(scale, horizonY / 90);
+  const y = (altitude) => horizonY - altitude * lift;
   const shows = (body, margin) => {
     if (body.alt < 0) return false;
     const bx = x(body.az), by = y(body.alt);
     return bx >= -margin && bx <= width + margin && by >= -margin && by <= height + margin;
   };
-  return { width, height, horizonY, facing, scale, x, y, shows };
+  return { width, height, horizonY, facing, scale, lift, x, y, shows };
 }
 
 function rainDrops(code, mm) {

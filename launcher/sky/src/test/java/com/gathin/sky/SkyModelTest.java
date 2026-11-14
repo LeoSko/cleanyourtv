@@ -44,8 +44,9 @@ public class SkyModelTest {
         assertEquals(960, p.x(180), 0.01);
         assertEquals(1920, p.x(270), 0.01);
         assertEquals(648, p.y(0), 0.01);
-        // One degree is W/180 px on both axes.
-        assertEquals(648 - 10 * 1920 / 180f, p.y(10), 0.01);
+        // Altitude fits 90 degrees between the horizon and the top: the zenith is the top row.
+        assertEquals(648 - 10 * 648 / 90f, p.y(10), 0.01);
+        assertEquals(0, p.y(90), 0.01);
         assertTrue(p.shows(new Ephemeris.Horizontal(20, 200), 0));
         assertFalse(p.shows(new Ephemeris.Horizontal(-1, 180), 0));
         assertFalse(p.shows(new Ephemeris.Horizontal(20, 10), 0));
@@ -69,6 +70,13 @@ public class SkyModelTest {
         SkyModel.Projection p = SkyModel.projection(1080, 2400, crop, 0.5f, 90);
         assertEquals(1200, p.y(0), 0.01);
         assertEquals(1200 - 2400 / 180f, p.y(1), 0.01);
+    }
+
+    @Test
+    public void highHorizonStillShowsTheWinterAndSummerNoonSun() {
+        SkyModel.Projection p = SkyModel.projection(1920, 1080, SkyModel.crop(16 / 9f, 1920, 1080), 0.33f, 180);
+        assertTrue(p.shows(new Ephemeris.Horizontal(32, 180), 0));
+        assertTrue(p.shows(new Ephemeris.Horizontal(79, 180), 0));
     }
 
     @Test

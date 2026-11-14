@@ -35,8 +35,10 @@ public final class SkyModel {
         /** Screen row of the horizon, pixels from the top. */
         final float horizonY;
         final double facing;
-        /** Pixels per degree on both axes: W/180 in landscape, H/180 in portrait. */
+        /** Pixels per degree of azimuth: W/180 in landscape, H/180 in portrait. */
         final float scale;
+        /** Pixels per degree of altitude: as {@code scale}, but no more than fits the zenith above the horizon. */
+        final float lift;
 
         Projection(int width, int height, float horizonY, double facing) {
             this.width = width;
@@ -44,6 +46,7 @@ public final class SkyModel {
             this.horizonY = horizonY;
             this.facing = facing;
             this.scale = Math.max(width, height) / 180f;
+            this.lift = Math.min(scale, horizonY / 90f);
         }
 
         float x(double azimuth) {
@@ -51,7 +54,7 @@ public final class SkyModel {
         }
 
         float y(double altitude) {
-            return (float) (horizonY - altitude * scale);
+            return (float) (horizonY - altitude * lift);
         }
 
         /** The body is over the horizon and inside the surface, with {@code margin} pixels to spare. */
