@@ -1374,6 +1374,8 @@ const AT = { lat: number('lat', 34.703), lon: number('lon', 33.0502) };
 const FIXED_TIME = query.get('time') ? new Date(query.get('time')).getTime() || 0 : 0;
 const FIXED_CODE = Math.trunc(number('code', -1));
 const FIXED_CLOUDS = Math.trunc(number('clouds', -1));
+// shine=0 leaves out the sun's shine: a still with and one without it show what it adds.
+const SHINE = query.get('shine') !== '0';
 // Open-Meteo's forecast endpoint, set on the canvas like the launcher's weather_api.
 const WEATHER_API = canvas.dataset.weatherApi;
 const FIELDS = 'temperature_2m,weather_code,is_day,cloud_cover,precipitation,rain,snowfall,wind_speed_10m,'
@@ -1556,10 +1558,11 @@ function draw() {
   ctx.drawImage(shown.canvas, 0, 0);
   SkyBodies.twinkle(ctx, shown.stars, now);
   weatherLayer.draw(ctx, frame, now);
-  if (shown.shine) SunRays.draw(ctx, shown.shine, now);
+  const shine = SHINE && shown.shine;
+  if (shine) SunRays.draw(ctx, shine, now);
   if (state.fade) drawFade(now);
   let delay = state.fade ? 16 : weatherLayer.frameDelay(shown.stars.length > 0);
-  if (shown.shine) delay = delay === 0 ? SunRays.FRAME_MS : Math.min(delay, SunRays.FRAME_MS);
+  if (shine) delay = delay === 0 ? SunRays.FRAME_MS : Math.min(delay, SunRays.FRAME_MS);
   if (delay > 0) state.timer = setTimeout(wake, delay);
 }
 
