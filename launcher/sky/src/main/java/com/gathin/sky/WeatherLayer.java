@@ -9,6 +9,7 @@ import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -24,6 +25,8 @@ import java.util.Random;
 final class WeatherLayer {
     private static final int MAX_PARTICLES = 350;
     private static final float ONE_PX_SCALE = 1920 / 180f;
+    private static final int TEXTURE_W = 512;
+    private static final int TEXTURE_H = 256;
 
     private final Random random = new Random(7);
     private final RainLayer rain = new RainLayer();
@@ -35,6 +38,8 @@ final class WeatherLayer {
     private final Paint bitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final RectF dst = new RectF();
     private Bitmap cloudTexture;
+    /** The texture's alpha, row by row, for {@link #cover}. */
+    private byte[] cloudAlpha;
     private SkyModel.Effects fx = SkyModel.CALM;
     private int cloudColor;
     /**
@@ -64,7 +69,11 @@ final class WeatherLayer {
         if (recount) {
             for (int i = 0; i < MAX_PARTICLES; i++) respawn(i, frame, random.nextFloat() * frame.height);
         }
-        if (fx.clouds > 0.05f && cloudTexture == null) cloudTexture = clouds();
+        if (fx.clouds > 0.05f && cloudTexture == null) {
+            cloudTexture = clouds();
+            cloudAlpha = new byte[TEXTURE_W * TEXTURE_H];
+            cloudTexture.copyPixelsToBuffer(ByteBuffer.wrap(cloudAlpha));
+        }
     }
 
     /** Draws one frame at {@code now} (uptime milliseconds). */
@@ -92,9 +101,37 @@ final class WeatherLayer {
         if (flash > 0) canvas.drawColor(Math.round(flash * 0.55f * 255) << 24 | 0x00F4F6FF);
     }
 
+    /** The bottom of the cloud band: a little under the horizon. */
+    private static float band(SkyFrame frame) {
+        return Math.max(1, Math.min(frame.height, frame.projection.horizonY * 1.05f));
+    }
+
+    /**
+     * The live clouds' opacity, 0 to 1, at each cell of a {@code w} x {@code h} grid over the frame, where
+     * they are now in their drift; null without clouds. SunRays lets the sun's light through the gaps.
+     */
+    float[] cover(SkyFrame frame, int w, int h) {
+        if (fx.clouds <= 0.05f || cloudAlpha == null) return null;
+        float band = band(frame);
+        float tile = frame.width * 0.8f;
+        float opacity = fx.clouds * 0.85f;
+        float[] out = new float[w * h];
+        for (int y = 0; y < h; y++) {
+            float sy = (y + 0.5f) * frame.height / h;
+            if (sy >= band) break;
+            int v = Math.min(TEXTURE_H - 1, (int) (sy / band * TEXTURE_H));
+            for (int x = 0; x < w; x++) {
+                float t = (((x + 0.5f) * frame.width / w - cloudOffset) % tile + tile) % tile;
+                int u = Math.min(TEXTURE_W - 1, (int) (t / tile * TEXTURE_W));
+                out[y * w + x] = (cloudAlpha[v * TEXTURE_W + u] & 0xFF) / 255f * opacity;
+            }
+        }
+        return out;
+    }
+
     /** The cloud texture tiled across the sky above the horizon, sliding with the wind. */
     private void drawClouds(Canvas canvas, SkyFrame frame, float dt, float u) {
-        float band = Math.max(1, Math.min(frame.height, frame.projection.horizonY * 1.05f));
+        float band = band(frame);
         float tile = frame.width * 0.8f;
         // At least a slow drift: a dead-still cloud reads as part of the picture.
         float drift = fx.windDx == 0 ? 2 * u : fx.windDx * frame.projection.scale;
@@ -171,7 +208,7 @@ final class WeatherLayer {
 
     /** Soft blobs on a 512x256 alpha texture that wraps left to right, so the tiles join without a seam. */
     private Bitmap clouds() {
-        Bitmap texture = Bitmap.createBitmap(512, 256, Bitmap.Config.ALPHA_8);
+        Bitmap texture = Bitmap.createBitmap(TEXTURE_W, TEXTURE_H, Bitmap.Config.ALPHA_8);
         Canvas canvas = new Canvas(texture);
         Paint blob = new Paint(Paint.ANTI_ALIAS_FLAG);
         Random r = new Random(11);

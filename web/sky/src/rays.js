@@ -75,26 +75,40 @@ export function build(canvas, frame, sun, fx, haloShows) {
   const p = frame.projection;
   const sunX = p.x(sun.az), sunY = p.y(sun.alt);
   const rx = sunX / frame.width * W, ry = sunY / frame.height * H;
-  const rays = gather(lightOf(canvas, frame.sky), rx, ry);
   // Partial clouds show the shafts best; a low sun gives longer, warmer ones.
   const strength = (0.5 + 0.3 * Math.min(1, fx.clouds * 2)) * (sun.alt < 20 ? 1 : 0.75);
   const color = SkyModel.lerpColor(0xffd9a0, 0xfff6e6, Math.max(0, Math.min(1, sun.alt / 25)));
   const seed = hash(frame.pack.id);
-  const map = layer(W, H);
-  const data = map.ctx.createImageData(W, H);
+  const weight = new Float32Array(W * H);
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
-      const i = y * W + x;
       const far = frame.fog.at(x + 0.5, y + 0.5, W, H);
-      const shaft = shafts(Math.atan2(y - ry, x - rx), seed);
-      const a = Math.min(1, rays[i] * 1.6) * shaft * strength * (0.25 + 0.75 * far);
-      data.data.set([(color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff, Math.round(a * 255)], i * 4);
+      weight[y * W + x] = shafts(Math.atan2(y - ry, x - rx), seed) * strength * (0.25 + 0.75 * far);
     }
   }
-  map.ctx.putImageData(data, 0, 0);
   const halo = 150 * p.scale / ONE_PX_SCALE;
-  return { map: map.canvas, sunX, sunY, halo, color, haloShows, width: frame.width, height: frame.height };
+  const map = layer(W, H);
+  const shine = { map: map.canvas, ctx: map.ctx, light: lightOf(canvas, frame.sky), weight, rx, ry,
+    sunX, sunY, halo, color, haloShows, width: frame.width, height: frame.height };
+  occlude(shine, null);
+  return shine;
 }
+
+// Redraws the ray map with the live clouds blocking the light: cover is their opacity on the W x H grid
+// (WeatherLayer.cover), null for none. The rays then break and move with the cloud gaps.
+export function occlude(shine, cover) {
+  const open = cover ? shine.light.map((v, i) => v * (1 - cover[i])) : shine.light;
+  const rays = gather(open, shine.rx, shine.ry);
+  const data = shine.ctx.createImageData(W, H);
+  const c = shine.color;
+  for (let i = 0; i < W * H; i++) {
+    const a = Math.min(1, rays[i] * 1.6) * shine.weight[i];
+    data.data.set([(c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff, Math.round(a * 255)], i * 4);
+  }
+  shine.ctx.putImageData(data, 0, 0);
+}
+
+export const GRID = { W, H };
 
 // One frame of the shine at now (milliseconds).
 export function draw(ctx, shine, now) {

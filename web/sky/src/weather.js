@@ -78,6 +78,7 @@ export class WeatherLayer {
     this.clouds = null;
     this.cloudLights = [];
     this.cloudLayer = null;
+    this.cloudAlpha = null;
     this.lastFrame = 0;
     this.cloudOffset = 0;
   }
@@ -98,9 +99,34 @@ export class WeatherLayer {
     if (recount) this.flakes.forEach((f) => this.respawn(f, frame, this.random() * frame.height));
     this.cloudLights = cloudLights(frame, shown, effects);
     if (effects.clouds <= 0.05) return;
-    if (!this.texture) this.texture = cloudTexture();
+    if (!this.texture) {
+      this.texture = cloudTexture();
+      this.cloudAlpha = this.texture.getContext('2d').getImageData(0, 0, 512, 256).data;
+    }
     const base = SkyModel.lerpColor(0x262c3a, 0xeef0f4, day);
     this.clouds = tinted(this.texture, Twilight.cloudColor(base, shown.glow, effects.clouds));
+  }
+
+  // The live clouds' opacity, 0 to 1, on a w x h grid over the frame, where they are now in their drift;
+  // null without clouds. rays.js lets the sun's light through the gaps.
+  cover(frame, w, h) {
+    if (this.fx.clouds <= 0.05 || !this.cloudAlpha) return null;
+    const { width, height, projection: p } = frame;
+    const band = Math.max(1, Math.min(height, p.horizonY * 1.05));
+    const tile = width * 0.8;
+    const opacity = this.fx.clouds * 0.85;
+    const out = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) {
+      const sy = (y + 0.5) * height / h;
+      if (sy >= band) break;
+      const v = Math.min(255, Math.floor(sy / band * 256));
+      for (let x = 0; x < w; x++) {
+        const t = ((((x + 0.5) * width / w - this.cloudOffset) % tile) + tile) % tile;
+        const u = Math.min(511, Math.floor(t / tile * 512));
+        out[y * w + x] = this.cloudAlpha[(v * 512 + u) * 4 + 3] / 255 * opacity;
+      }
+    }
+    return out;
   }
 
   // The cloud texture tiled across the sky above the horizon, sliding with the wind; half resolution.

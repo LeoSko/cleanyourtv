@@ -62,11 +62,13 @@ the hills and the buildings cover them as they set.
 
 - Sun: disc and glow, when `h` is above -1. Partial clouds dim it by at most 30 percent, and the cloud
   layer thins over the disc with a bright rim around it, so the sun shows through. Overcast hides it.
-  On Home the dark shade over the picture has a soft clear hole at the sun.
+  On Home the dark shade over the picture has a soft clear hole at the sun. By day the shade is light
+  (top 45 %, middle 10 %, bottom 55 %, more on a bright picture) so the sky keeps its colour.
 - Shine (`SunRays.java`, `rays.js`): god rays and a halo while `h` is above -1 and the sky is not
   overcast. Once a minute the bright sky of the composed frame (the disc, lit clouds) is blurred toward
   the sun at 240x135, so the land blocks the light, and the depth map weights it: far air scatters more
-  than near air. Angular shafts fixed per pack, a 7 s breath, a 23 s sway of a turned copy and a 5 s
+  than near air. Once a second the live cloud layer, where it has drifted to, blocks that light, so the
+  rays break and move with the cloud gaps near the sun. Angular shafts fixed per pack, a 7 s breath, a 23 s sway of a turned copy and a 5 s
   swell of the halo keep it moving slowly; the shine draws at 15 frames a second.
 - Moon: disc with the real phase and the bright limb toward the sun.
 - Planets: Mercury, Venus, Mars, Jupiter, Saturn as points sized by magnitude, when the sky is dark enough.

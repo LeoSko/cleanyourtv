@@ -58,6 +58,11 @@ public final class SkyRenderer {
     private SkyBodies.Stars stars;
     private SunRays rays;
     private static final long SHINE_FRAME_MS = 66;
+    /** How often the rays follow the drifting clouds, in milliseconds. */
+    private static final long RAYS_MS = 1000;
+    private long raysAt;
+    private long raysLogged;
+    private boolean raysBusy;
     private boolean busy;
     private Request pending;
 
@@ -138,7 +143,29 @@ public final class SkyRenderer {
         canvas.drawBitmap(shown, 0, 0, picturePaint);
         stars.draw(canvas, starPaint, uptime);
         weather.draw(canvas, shownFrame, uptime);
-        if (rays != null) rays.draw(canvas, uptime);
+        if (rays == null) return;
+        rays.draw(canvas, uptime);
+        if (!raysBusy && uptime - raysAt >= RAYS_MS) followClouds(uptime);
+    }
+
+    /** Main thread: the rays of the frame on screen get the clouds where they drifted to, off the main thread. */
+    private void followClouds(long uptime) {
+        raysAt = uptime;
+        float[] cover = weather.cover(shownFrame, SunRays.W, SunRays.H);
+        if (cover == null || worker.isShutdown()) return;
+        raysBusy = true;
+        SunRays shine = rays;
+        boolean report = uptime - raysLogged >= 60_000;
+        if (report) raysLogged = uptime;
+        worker.execute(() -> {
+            Bitmap map = shine.occlude(cover);
+            if (report) Log.i(TAG, String.format(java.util.Locale.ROOT, "rays follow clouds: cover %.2f at the sun",
+                    shine.coverAtSun(cover)));
+            main.post(() -> {
+                raysBusy = false;
+                shine.show(map);
+            });
+        });
     }
 
     /** The light of the frame on screen, or null before the first one. */

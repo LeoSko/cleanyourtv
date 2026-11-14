@@ -16,7 +16,7 @@ import com.gathin.sky.SkyLight;
 /**
  * Home's UI under the live sky (FLEET-331): at night the tiles, the banners and the Continue cards dim to
  * about 73 % with a little less colour, the top bar to 85 %, and the top and bottom shade lighten so the
- * scene shows; on a bright picture the shade behind the text and the dock grows and the text gets a
+ * scene shows; by day the shade is lighter than the plain Home's too, so the sky keeps its colour (FLEET-362); on a bright picture the shade behind the text and the dock grows and the text gets a
  * shadow; the focus glass follows the light under it and takes a light tint of the twilight glow. The
  * dock's band, the glass's frosted fill and the focused app's colour wash go (FLEET-334): the sky is the
  * backdrop, the focus keeps its zoom and its outline. Without a live sky ({@link #show} with null)
@@ -115,9 +115,9 @@ final class Ambient {
         float bottomGlare = clamp((light.bottom - 0.45f) / 0.4f);
         return new Look(light.glowColor,
                 1 - 0.27f * night, 1 - 0.15f * night, 1 - 0.15f * night,
-                clamp(0.70f - 0.30f * night + 0.20f * topGlare),
-                clamp(0.30f - 0.12f * night + 0.20f * middleGlare),
-                clamp(0.753f - 0.30f * night + 0.15f * bottomGlare),
+                clamp(0.45f - 0.30f * night + 0.20f * topGlare),
+                clamp(0.10f - 0.10f * night + 0.10f * middleGlare),
+                clamp(0.55f - 0.30f * night + 0.15f * bottomGlare),
                 clamp(0.85f - 0.25f * night + 0.15f * middleGlare + 0.15f * (1 - night)),
                 light.glowStrength * 0.35f,
                 clamp((light.top - 0.3f) / 0.4f),

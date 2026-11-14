@@ -40,7 +40,7 @@ const url = (path, extra = '') => `${new URL(path, api)}?token=${encodeURICompon
 const weatherLayer = new WeatherLayer();
 const state = {
   revs: {}, order: [], wantedId: '', pack: null, frame: null, shown: null, fade: null,
-  weather: null, weatherAt: 0, indexAt: 0, currentAt: 0,
+  weather: null, weatherAt: 0, indexAt: 0, currentAt: 0, raysAt: 0,
   timer: 0, framePending: false, composing: false, again: false,
 };
 
@@ -205,7 +205,15 @@ function draw() {
   SkyBodies.twinkle(ctx, shown.stars, now);
   weatherLayer.draw(ctx, frame, now);
   const shine = SHINE && shown.shine;
-  if (shine) SunRays.draw(ctx, shine, now);
+  if (shine) {
+    // The rays follow the drifting clouds once a second.
+    if (now - state.raysAt >= 1000) {
+      state.raysAt = now;
+      const cover = weatherLayer.cover(frame, SunRays.GRID.W, SunRays.GRID.H);
+      if (cover) SunRays.occlude(shine, cover);
+    }
+    SunRays.draw(ctx, shine, now);
+  }
   if (state.fade) drawFade(now);
   let delay = state.fade ? 16 : weatherLayer.frameDelay(shown.stars.length > 0);
   if (shine) delay = delay === 0 ? SunRays.FRAME_MS : Math.min(delay, SunRays.FRAME_MS);
