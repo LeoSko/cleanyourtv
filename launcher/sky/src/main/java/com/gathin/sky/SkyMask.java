@@ -103,7 +103,8 @@ final class SkyMask {
         draw(canvas, dst, REMOVE);
     }
 
-    private static Paint mode(PorterDuff.Mode mode) {
+    /** A bitmap paint that draws with {@code mode}; SunRays draws its shine with one too. */
+    static Paint mode(PorterDuff.Mode mode) {
         Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
         paint.setXfermode(new PorterDuffXfermode(mode));
         return paint;

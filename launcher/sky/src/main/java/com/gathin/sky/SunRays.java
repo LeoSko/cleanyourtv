@@ -4,9 +4,8 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
-import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
-import android.graphics.RectF;
+import android.graphics.Rect;
 import android.graphics.Shader;
 import android.util.Log;
 import java.util.Locale;
@@ -46,8 +45,8 @@ final class SunRays {
     private final float halo;
     private final RadialGradient haloShader;
     private final boolean haloShows;
-    private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
-    private final RectF dst;
+    private final Paint paint = SkyMask.mode(PorterDuff.Mode.SCREEN);
+    private final Rect dst;
 
     private SunRays(float[] light, float[] weight, float sunX, float sunY, float halo, int color,
                     boolean haloShows, int width, int height) {
@@ -62,8 +61,7 @@ final class SunRays {
         this.haloShows = haloShows;
         haloShader = new RadialGradient(0, 0, halo, new int[]{SkyModel.withAlpha(color, 0.55f),
                 SkyModel.withAlpha(color, 0.18f), color & 0x00FFFFFF}, new float[]{0, 0.3f, 1}, Shader.TileMode.CLAMP);
-        paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SCREEN));
-        dst = new RectF(0, 0, width, height);
+        dst = new Rect(0, 0, width, height);
     }
 
     /**
