@@ -8,6 +8,8 @@ import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.util.Log;
+import java.util.Locale;
 
 /**
  * The sun's shine (FLEET-361): god rays and a halo that breathe and sway slowly while the sun is up.
@@ -69,14 +71,22 @@ final class SunRays {
         int color = SkyModel.lerpColor(0xFFFFD9A0, 0xFFFFF6E6, (float) Math.max(0, Math.min(1, alt / 25)));
         int seed = f.pack.dir.getName().hashCode();
         int[] pixels = new int[W * H];
+        float[] sums = new float[4];
         for (int y = 0; y < H; y++) {
             for (int x = 0; x < W; x++) {
                 float far = f.fog.at(x + 0.5f, y + 0.5f, W, H);
                 float shaft = shafts(Math.atan2(y - ry, x - rx), seed);
                 float a = Math.min(1, rays[y * W + x] * 1.6f) * shaft * strength * (0.25f + 0.75f * far);
                 pixels[y * W + x] = SkyModel.withAlpha(color, a);
+                if (f.sky.at(x + 0.5f, y + 0.5f, W, H) < 0.5f) {
+                    int band = far > 0.6f ? 0 : 2;
+                    sums[band] += a;
+                    sums[band + 1]++;
+                }
             }
         }
+        Log.i("SunRays", String.format(Locale.ROOT, "rays at %.0f,%.0f: land alpha far %.3f, near %.3f",
+                sunX, sunY, sums[0] / Math.max(1, sums[1]), sums[2] / Math.max(1, sums[3])));
         Bitmap map = Bitmap.createBitmap(pixels, W, H, Bitmap.Config.ARGB_8888);
         float halo = (float) (150 * f.projection.scale / ONE_PX_SCALE);
         return new SunRays(map, sunX, sunY, halo, color, haloShows, f.width, f.height);
