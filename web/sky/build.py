@@ -17,6 +17,7 @@ SOURCES = [
     "planets",
     "twilight",
     "bodies",
+    "rays",
     "frame",
     "rain",
     "glass",

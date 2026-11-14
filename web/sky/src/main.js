@@ -5,6 +5,7 @@ import * as SkyBodies from './bodies.js';
 import { layer } from './model.js';
 import { SkyFrame } from './frame.js';
 import { WeatherLayer } from './weather.js';
+import * as SunRays from './rays.js';
 
 const query = new URLSearchParams(location.search);
 const number = (name, fallback) => {
@@ -201,8 +202,10 @@ function draw() {
   ctx.drawImage(shown.canvas, 0, 0);
   SkyBodies.twinkle(ctx, shown.stars, now);
   weatherLayer.draw(ctx, frame, now);
+  if (shown.shine) SunRays.draw(ctx, shown.shine, now);
   if (state.fade) drawFade(now);
-  const delay = state.fade ? 16 : weatherLayer.frameDelay(shown.stars.length > 0);
+  let delay = state.fade ? 16 : weatherLayer.frameDelay(shown.stars.length > 0);
+  if (shown.shine) delay = delay === 0 ? SunRays.FRAME_MS : Math.min(delay, SunRays.FRAME_MS);
   if (delay > 0) state.timer = setTimeout(wake, delay);
 }
 

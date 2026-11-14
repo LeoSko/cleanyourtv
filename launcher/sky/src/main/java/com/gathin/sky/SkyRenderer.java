@@ -56,6 +56,8 @@ public final class SkyRenderer {
     private SkyFrame shownFrame;
     private Bitmap shown;
     private SkyBodies.Stars stars;
+    private SunRays rays;
+    private static final long SHINE_FRAME_MS = 66;
     private boolean busy;
     private Request pending;
 
@@ -98,17 +100,19 @@ public final class SkyRenderer {
                     r.pack.dir.getName(), r.pack.rev, r.millis, frame.sun.alt, frame.sun.az, frame.blend, frame.glow.strength, fx.clouds));
         }
         SkyFrame retired = old;
-        main.post(() -> handOver(frame, picture, list, fx, retired));
+        SunRays shine = frame == null ? null : frame.rays;
+        main.post(() -> handOver(frame, picture, list, fx, shine, retired));
     }
 
     /** Main thread: the finished frame goes on screen, the frame it replaces is freed. */
     private void handOver(SkyFrame frame, Bitmap picture, SkyBodies.Stars list, SkyModel.Effects fx,
-                          SkyFrame retired) {
+                          SunRays shine, SkyFrame retired) {
         busy = false;
         if (picture != null) {
             shownFrame = frame;
             shown = picture;
             stars = list;
+            rays = shine;
             weather.set(fx, frame, picture);
         }
         if (retired != null) {
@@ -134,6 +138,7 @@ public final class SkyRenderer {
         canvas.drawBitmap(shown, 0, 0, picturePaint);
         stars.draw(canvas, starPaint, uptime);
         weather.draw(canvas, shownFrame, uptime);
+        if (rays != null) rays.draw(canvas, uptime);
     }
 
     /** The light of the frame on screen, or null before the first one. */
@@ -143,7 +148,10 @@ public final class SkyRenderer {
 
     /** Milliseconds until the next frame should be drawn; 0 when the picture stands still. */
     public long frameDelay() {
-        return ready() ? weather.frameDelay(stars.count > 0) : 0;
+        if (!ready()) return 0;
+        long delay = weather.frameDelay(stars.count > 0);
+        // The shine moves slowly: 15 frames a second are enough.
+        return rays == null ? delay : delay == 0 ? SHINE_FRAME_MS : Math.min(delay, SHINE_FRAME_MS);
     }
 
     void close() {

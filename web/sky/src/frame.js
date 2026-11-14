@@ -2,6 +2,7 @@
 import * as Ephemeris from './ephemeris.js';
 import * as SkyModel from './model.js';
 import * as Twilight from './twilight.js';
+import * as SunRays from './rays.js';
 import * as SkyBodies from './bodies.js';
 import { layer, radial } from './model.js';
 
@@ -131,7 +132,10 @@ export class SkyFrame {
     }
     this.drawBodies(ctx, place, { sun, glow }, fx);
     const stars = SkyBodies.stars(this.projection, place, sun.alt, fx, this.sky);
+    const x = this.projection.x(sun.az), y = this.projection.y(sun.alt);
+    const disc = x >= 0 && x < this.width && y >= 0 && this.sky.at(x, y, this.width, this.height) > 0.5;
+    const shine = SunRays.build(canvas, this, sun, fx, disc);
     this.back = 1 - this.back;
-    return { canvas, stars, sun, glow, blend };
+    return { canvas, stars, sun, glow, blend, shine };
   }
 }

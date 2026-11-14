@@ -34,6 +34,8 @@ final class SkyFrame {
     SkyModel.Blend blend;
     /** The same minute as the interface sees it; SkyRenderer hands it to the host. */
     SkyLight light;
+    /** The sun's shine of the same minute, null while the sun is down or under overcast. */
+    SunRays rays;
 
     private final SkyBodies bodies;
     private final Bitmap[] buffers = new Bitmap[2];
@@ -94,6 +96,7 @@ final class SkyFrame {
         boolean sunShows = sun.alt > -1 && !fx.overcast && sunX >= 0 && sunX < width && sunY >= 0
                 && sky.at(sunX, sunY, width, height) > 0.5f;
         light = SkyLight.measure(frame, sun.alt, glow, sunShows ? sunX : Float.NaN, sunShows ? sunY : Float.NaN);
+        rays = SunRays.build(frame, this, fx, sunShows);
         back = 1 - back;
         return frame;
     }

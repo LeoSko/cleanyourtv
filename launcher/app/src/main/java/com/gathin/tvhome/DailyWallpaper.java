@@ -235,6 +235,8 @@ final class DailyWallpaper {
      * of the shade the disc otherwise reads as a grey dot (FLEET-360).
      */
     static final class Shade extends View {
+        /** The hole's radius as a share of the width; it fades out slowly, so no ring shows. */
+        private static final float HOLE = 0.14f;
         private final Paint hole = new Paint();
         private float sunX = Float.NaN;
         private float sunY = Float.NaN;
@@ -261,15 +263,16 @@ final class DailyWallpaper {
         }
 
         private void reshade() {
-            float r = 0.09f * getWidth();
+            float r = HOLE * getWidth();
             hole.setShader(Float.isNaN(sunX) || r <= 0 ? null : new RadialGradient(sunX, sunY, r,
-                    new int[]{0xFF000000, 0xB3000000, 0x00000000}, new float[]{0, 0.35f, 1}, Shader.TileMode.CLAMP));
+                    new int[]{0xFF000000, 0xCC000000, 0x80000000, 0x30000000, 0x00000000},
+                    new float[]{0, 0.2f, 0.45f, 0.75f, 1}, Shader.TileMode.CLAMP));
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
             if (hole.getShader() == null) return;
-            canvas.drawCircle(sunX, sunY, 0.09f * getWidth(), hole);
+            canvas.drawCircle(sunX, sunY, HOLE * getWidth(), hole);
         }
     }
 }
