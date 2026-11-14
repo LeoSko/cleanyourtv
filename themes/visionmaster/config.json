@@ -15,5 +15,14 @@
   "dock_title": false,
   "app_labels": [
     "org.smarttube.beta:YouTube"
+  ],
+  "settings_key_keycodes": [
+    83
+  ],
+  "app_keys": [
+    "265:com.netflix.ninja",
+    "190:org.smarttube.beta",
+    "295:com.amazon.amazonvideo.livingroom",
+    "607:com.disney.disneyplus"
   ]
 }
