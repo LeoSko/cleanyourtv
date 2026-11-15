@@ -44,8 +44,17 @@ OUTPAINT_MEGAPIXELS = 1.5
 # An edit that re-frames the scene ghosts in the blend; the night's own ECC sits near 0.55-0.6.
 MIN_ECC = 0.45
 # Under this share of sky (a close-up, an indoor scene) a picture is a still pack: the AI time-of-day edits
-# and the widening invent a sky and a scene that are not there, so every variant is the photo itself.
+# and the widening invent a sky and a scene that are not there, so each variant is the photo itself in the
+# light of that time (GRADE).
 MIN_SKY = 0.02
+# The light of each time of day on a still pack: gains on R, G and B, the median change of the land in the
+# AI variants of 9 packs with sky (2026-11-15); their colourfulness stays about the same.
+GRADE = {
+    "dawn": (0.91, 0.76, 0.85),
+    "dusk": (0.75, 0.63, 0.57),
+    "blue": (0.48, 0.52, 0.73),
+    "night": (0.43, 0.50, 0.79),
+}
 TRIES = 3
 # A better job's turn: an OCR batch takes about 15 minutes; a longer one leaves the pictures for the
 # next hourly run.
@@ -242,7 +251,7 @@ def finish(
     for seed, (name, prompt) in enumerate(comfy.PROMPTS.items(), start=1):
         # A still pack drops the AI variants an earlier run made.
         if still:
-            save_jpg(pack, name, day)
+            save_jpg(pack, name, (day * GRADE[name]).round().astype(np.uint8))
             continue
         if (pack / f"{name}.jpg").is_file():
             continue
