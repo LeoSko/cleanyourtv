@@ -118,7 +118,7 @@ final class SunRays {
         int sx = Math.max(0, Math.min(W - 1, (int) rx));
         int sy = Math.max(0, Math.min(H - 1, (int) ry));
         sunOpen = through[sy * W + sx];
-        float[] rays = shafts(through);
+        float[] rays = shafts(through, rx, ry, source2);
         int[] pixels = new int[W * H];
         for (int i = 0; i < pixels.length; i++) {
             pixels[i] = SkyModel.withAlpha(color, Math.min(1, rays[i] * GAIN * weight[i]));
@@ -196,7 +196,7 @@ final class SunRays {
      * shaft outward; land and clouds take light on the way. The result is the light that reaches the pixel
      * against the light with nothing in the way. Off the grid the sky is open.
      */
-    private float[] shafts(float[] through) {
+    static float[] shafts(float[] through, float rx, float ry, float source2) {
         float[] out = new float[W * H];
         for (int y = 0; y < H; y++) {
             for (int x = 0; x < W; x++) {

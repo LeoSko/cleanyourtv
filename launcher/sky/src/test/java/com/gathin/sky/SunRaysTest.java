@@ -21,4 +21,21 @@ public class SunRaysTest {
         assertTrue("grey cloud base blocks less", cloud(150, 155, 165) < 0.3f);
         assertTrue("haze by the horizon lets the sun through", cloud(183, 194, 204) < 0.3f);
     }
+
+    @Test
+    public void aGapSendsAShaftAndACloudCastsAShadow() {
+        // Open sky with a cloud bank left of the sun and a gap in it: the sun at the grid's centre.
+        float[] open = new float[SunRays.W * SunRays.H];
+        java.util.Arrays.fill(open, 1);
+        for (int y = 40; y < 95; y++) {
+            for (int x = 70; x < 100; x++) open[y * SunRays.W + x] = (y >= 64 && y < 71) ? 1 : 0;
+        }
+        float[] rays = SunRays.shafts(open, 120, 67.5f, 20 * 20);
+        float shaft = rays[67 * SunRays.W + 40];
+        float shadow = rays[50 * SunRays.W + 40];
+        float clear = rays[67 * SunRays.W + 200];
+        assertTrue("past the gap the light gets through: " + shaft, shaft > 0.8f);
+        assertTrue("behind the cloud it is dark: " + shadow, shadow < 0.3f);
+        assertTrue("open sky on the other side is lit: " + clear, clear > 0.9f);
+    }
 }
