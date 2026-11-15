@@ -44,6 +44,9 @@ EDIT_MEGAPIXELS = 8.0
 OUTPAINT_MEGAPIXELS = 1.5
 # An edit that re-frames the scene ghosts in the blend; the night's own ECC sits near 0.55-0.6.
 MIN_ECC = 0.45
+# Under this share of sky (a close-up, an indoor scene) a picture is a still pack: the AI time-of-day edits
+# and the widening invent a sky and a scene that are not there, so every variant is the photo itself.
+MIN_SKY = 0.02
 TRIES = 3
 # A better job's turn: an OCR batch takes about 15 minutes; a longer one leaves the pictures for the
 # next hourly run.
@@ -211,8 +214,13 @@ def finish(
 ) -> Path | None:
     """The time-of-day variants of the pack's day picture, its sky mask, depth map and scene.json."""
     day = np.asarray(day_image)
+    sky = layers.sky_mask(day_image)
+    still = float(sky.mean()) / 255 < MIN_SKY
     for seed, (name, prompt) in enumerate(comfy.PROMPTS.items(), start=1):
         if (pack / f"{name}.jpg").is_file():
+            continue
+        if still:
+            save_jpg(pack, name, day)
             continue
         if gpu_yield():
             print(f"{pack}: {name} waits for the next run", flush=True)
@@ -220,7 +228,6 @@ def finish(
         aligned, score = best_edit(server, uploaded, prompt, seed, day)
         print(f"{pack}: {name} aligned, ECC {score:.3f}", flush=True)
         save_jpg(pack, name, aligned)
-    sky = layers.sky_mask(day_image)
     Image.fromarray(sky).save(pack / "sky.png")
     Image.fromarray(layers.depth_map(day_image, sky)).save(pack / "depth.png")
     old = pack / "scene.json"
@@ -228,6 +235,7 @@ def finish(
     old.write_text(
         json.dumps(
             {"id": pack.name, "rev": rev, "horizon": round(layers.horizon(sky), 4)}
+            | ({"still": True} if still else {})
         )
     )
     return pack
@@ -317,6 +325,12 @@ def upload(pack: Path, newest_first: list[str]):
     print(f"{pid}: published rev {rev}", flush=True)
 
 
+def still(pid: str) -> bool:
+    """Whether the made pack is a still one (finish): no widening for it."""
+    scene = WORK / pid / "scene.json"
+    return scene.is_file() and json.loads(scene.read_text()).get("still", False)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--only", help="one picture id")
@@ -330,7 +344,7 @@ def main():
         if args.only
         or not all((WORK / pid / f"{v}.jpg").is_file() for v in VARIANTS)
         or not (WORK / pid / "scene.json").is_file()
-        or not (WORK / pid / "wide" / "scene.json").is_file()
+        or not (still(pid) or (WORK / pid / "wide" / "scene.json").is_file())
     }
     if (
         not todo
@@ -350,14 +364,17 @@ def main():
     with comfy.Comfy() as server:
         for pid, image in images.items():
             pack = make(pid, image, daylight[pid], server)
-            if pack is None or make_wide(pid, server) is None:
+            if pack is None:
                 return
-            # scene.json names the wide pack's horizon, and its new rev makes the screens load it.
-            scene = json.loads((pack / "scene.json").read_text())
-            wide = json.loads((pack / "wide" / "scene.json").read_text())
-            scene["rev"] += 1
-            scene["wide"] = {"horizon": wide["horizon"]}
-            (pack / "scene.json").write_text(json.dumps(scene))
+            if not still(pid):
+                if make_wide(pid, server) is None:
+                    return
+                # scene.json names the wide pack's horizon, and its new rev makes the screens load it.
+                scene = json.loads((pack / "scene.json").read_text())
+                wide = json.loads((pack / "wide" / "scene.json").read_text())
+                scene["rev"] += 1
+                scene["wide"] = {"horizon": wide["horizon"]}
+                (pack / "scene.json").write_text(json.dumps(scene))
             if not args.no_upload:
                 upload(pack, list(bing))
 
