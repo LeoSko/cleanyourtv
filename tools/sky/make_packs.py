@@ -240,10 +240,11 @@ def finish(
     sky = layers.sky_mask(day_image)
     still = float(sky.mean()) / 255 < MIN_SKY
     for seed, (name, prompt) in enumerate(comfy.PROMPTS.items(), start=1):
-        if (pack / f"{name}.jpg").is_file():
-            continue
+        # A still pack drops the AI variants an earlier run made.
         if still:
             save_jpg(pack, name, day)
+            continue
+        if (pack / f"{name}.jpg").is_file():
             continue
         if gpu_yield():
             print(f"{pack}: {name} waits for the next run", flush=True)
@@ -332,7 +333,10 @@ def main():
             pack = make(pid, image, daylight[pid], server)
             if pack is None:
                 return
-            if not narrow(pid) and make_wide(pid, server) is None:
+            if narrow(pid):
+                # A wide set from an earlier run would still go up with the pack.
+                shutil.rmtree(pack / "wide", ignore_errors=True)
+            elif make_wide(pid, server) is None:
                 return
             if (pack / "wide" / "scene.json").is_file():
                 # scene.json names the wide pack's horizon, and its new rev makes the screens load it.
