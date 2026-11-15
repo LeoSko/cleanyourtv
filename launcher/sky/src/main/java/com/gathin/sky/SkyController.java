@@ -165,7 +165,7 @@ public final class SkyController {
     public void pin(String pictureId) {
         pinned = pictureId;
         Log.i(TAG, "pin: pack=" + (pictureId.isEmpty() ? "shared" : pictureId));
-        if (pictureId.isEmpty()) currentAt = 0;
+        if (pictureId.isEmpty()) askBridge(System.currentTimeMillis(), false);
         else show(pictureId);
     }
 
