@@ -130,5 +130,7 @@ final class LiveSky {
         debugCode = intent.getIntExtra("code", debugCode);
         debugClouds = intent.getIntExtra("clouds", debugClouds);
         controller.override(debugTime, debugCode, debugClouds);
+        String pack = intent.getStringExtra("pack");
+        if (pack != null || intent.getBooleanExtra("clear", false)) controller.pin(pack == null ? "" : pack);
     }
 }

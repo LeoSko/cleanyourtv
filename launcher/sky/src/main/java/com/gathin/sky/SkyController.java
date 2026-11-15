@@ -61,6 +61,8 @@ public final class SkyController {
     private boolean syncing;
     /** The bridge named the picture: the host's own pick no longer applies. */
     private boolean shared;
+    /** For tests: the pack shown instead of the shared one; empty for none. */
+    private String pinned = "";
     private boolean asking;
     private long currentAt;
     private long fixedTime;
@@ -112,7 +114,7 @@ public final class SkyController {
      * names the shared picture, that one wins and the host's pick is ignored.
      */
     public void picture(String pictureId) {
-        if (!shared) show(pictureId);
+        if (!shared && pinned.isEmpty()) show(pictureId);
     }
 
     /** Next background on this screen: the bridge steps every screen to the next sky pack. */
@@ -157,6 +159,14 @@ public final class SkyController {
         fixedClouds = clouds;
         Log.i(TAG, "override: time=" + millis + " code=" + code + " clouds=" + clouds + " pack=" + (pack != null));
         compose();
+    }
+
+    /** For tests: shows {@code pictureId}'s pack instead of the shared one; empty goes back to the shared one. */
+    public void pin(String pictureId) {
+        pinned = pictureId;
+        Log.i(TAG, "pin: pack=" + (pictureId.isEmpty() ? "shared" : pictureId));
+        if (pictureId.isEmpty()) currentAt = 0;
+        else show(pictureId);
     }
 
     public void close() {
@@ -222,7 +232,7 @@ public final class SkyController {
             String result = named;
             main.post(() -> {
                 asking = false;
-                if (result.isEmpty() || "null".equals(result)) return;
+                if (result.isEmpty() || "null".equals(result) || !pinned.isEmpty()) return;
                 shared = true;
                 show(result);
             });
