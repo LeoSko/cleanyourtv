@@ -29,11 +29,11 @@ final class SunRays {
      * The sun as a light: its brightness falls off as 1 / (1 + (d / SOURCE)^2), d in sky units (1 unit = 1 px
      * on a 1080p screen). The shafts fade as 1 / (1 + (d / LENGTH)^2).
      */
-    private static final float SOURCE = 25;
+    private static final float SOURCE = 150;
     private static final float LENGTH = 300;
     /** Share of the light a full cloud takes per ray-map pixel. */
     private static final float ABSORB = 0.15f;
-    private static final float GAIN = 1.6f;
+    private static final float GAIN = 2.4f;
     private static final float HALO = 70;
     private static final double ONE_PX_SCALE = 1920 / 180.0;
 
@@ -182,7 +182,9 @@ final class SunRays {
         int max = Math.max(r, Math.max(g, b));
         float sat = max == 0 ? 0 : (max - Math.min(r, Math.min(g, b))) / (float) max;
         float lum = (0.2126f * r + 0.7152f * g + 0.0722f * b) / 255;
-        return clamp((lum - 0.5f) / 0.3f) * clamp(1 - sat / 0.25f);
+        float white = clamp((lum - 0.5f) / 0.3f) * clamp(1 - sat / 0.25f);
+        // Haze by the horizon is half white; only clear white is cloud.
+        return clamp((white - 0.45f) / 0.4f);
     }
 
     private static float clamp(float v) {
@@ -190,8 +192,9 @@ final class SunRays {
     }
 
     /**
-     * Each pixel walks to the sun: the light of each step that reaches the pixel past what lies between,
-     * against the light with nothing between. Off the grid the way is open.
+     * Each pixel walks to the sun. The open sky round the sun gives light, so each gap between clouds sends a
+     * shaft outward; land and clouds take light on the way. The result is the light that reaches the pixel
+     * against the light with nothing in the way. Off the grid the sky is open.
      */
     private float[] shafts(float[] through) {
         float[] out = new float[W * H];
@@ -211,8 +214,10 @@ final class SunRays {
                     if (ix >= 0 && iy >= 0 && ix < W && iy < H) left *= Math.max(0, 1 - absorb * (1 - through[iy * W + ix]));
                     px += dx;
                     py += dy;
+                    int jx = (int) Math.floor(px);
+                    int jy = (int) Math.floor(py);
                     float s = 1 / (1 + ((px - rx) * (px - rx) + (py - ry) * (py - ry)) / source2);
-                    lit += s * left;
+                    lit += s * left * (jx >= 0 && jy >= 0 && jx < W && jy < H ? through[jy * W + jx] : 1);
                     all += s;
                 }
                 out[y * W + x] = all > 0 ? lit / all : 0;

@@ -13,11 +13,11 @@ const H = 135;
 const SAMPLES = 40;
 // The sun as a light: its brightness falls off as 1 / (1 + (d / SOURCE)^2), d in sky units (1 unit = 1 px on
 // a 1080p screen). The shafts fade as 1 / (1 + (d / LENGTH)^2).
-const SOURCE = 25;
+const SOURCE = 150;
 const LENGTH = 300;
 // Share of the light a full cloud takes per ray-map pixel.
 const ABSORB = 0.15;
-const GAIN = 1.6;
+const GAIN = 2.4;
 const HALO = 70;
 const ONE_PX_SCALE = 1920 / 180;
 // The shine moves slowly: 15 frames a second are enough.
@@ -35,14 +35,17 @@ function openOf(canvas, sky) {
     const r = px[i * 4], g = px[i * 4 + 1], b = px[i * 4 + 2];
     const max = Math.max(r, g, b);
     const sat = max === 0 ? 0 : (max - Math.min(r, g, b)) / max;
-    const cloud = clamp(((0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 - 0.5) / 0.3) * clamp(1 - sat / 0.25);
+    const white = clamp(((0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 - 0.5) / 0.3) * clamp(1 - sat / 0.25);
+    // Haze by the horizon is half white; only clear white is cloud.
+    const cloud = clamp((white - 0.45) / 0.4);
     open[i] = sky.at(i % W + 0.5, Math.floor(i / W) + 0.5, W, H) * (1 - cloud);
   }
   return open;
 }
 
-// Each pixel walks to the sun at sx, sy (ray-map pixels): the light of each step that reaches the pixel past
-// what lies between, against the light with nothing between. Off the grid the way is open.
+// Each pixel walks to the sun at sx, sy (ray-map pixels). The open sky round the sun gives light, so each gap
+// between clouds sends a shaft outward; land and clouds take light on the way. The result is the light that
+// reaches the pixel against the light with nothing in the way. Off the grid the sky is open.
 function shafts(open, source, sx, sy) {
   const out = new Float32Array(W * H);
   for (let y = 0; y < H; y++) {
@@ -56,8 +59,9 @@ function shafts(open, source, sx, sy) {
         if (inside) through *= Math.max(0, 1 - absorb * (1 - open[iy * W + ix]));
         px += dx;
         py += dy;
+        const jx = Math.floor(px), jy = Math.floor(py);
         const s = source(px, py);
-        lit += s * through;
+        lit += s * through * (jx >= 0 && jy >= 0 && jx < W && jy < H ? open[jy * W + jx] : 1);
         all += s;
       }
       out[y * W + x] = all > 0 ? lit / all : 0;
