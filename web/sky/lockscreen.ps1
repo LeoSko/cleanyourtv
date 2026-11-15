@@ -24,16 +24,18 @@ function Stop-Render {
     Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -match 'live-sky-lock' } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
-for ($try = 0; $try -lt 3; $try++) {
+# At the size of two screens about one still in four comes out black: up to five tries, each with a fresh profile.
+for ($try = 0; $try -lt 5; $try++) {
     Stop-Render
     Remove-Item $still -ErrorAction SilentlyContinue
+    Remove-Item $profileDir -Recurse -Force -ErrorAction SilentlyContinue
     $edgeArgs = @('--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1',
         "--window-size=$($desk.Width),$($desk.Height)",
-        '--virtual-time-budget=20000', "`"--user-data-dir=$profileDir`"", "`"--screenshot=$still`"", "`"$Url`"")
+        '--virtual-time-budget=45000', "`"--user-data-dir=$profileDir`"", "`"--screenshot=$still`"", "`"$Url`"")
     $render = Start-Process $edge -ArgumentList $edgeArgs -PassThru -WindowStyle Hidden
     if (-not $render.WaitForExit(60000)) { Stop-Render }
     if ((Test-Path $still) -and (Get-Item $still).Length -ge 100KB) { break }
-    Start-Sleep -Seconds 10
+    Start-Sleep -Seconds 5
 }
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path $still) -or (Get-Item $still).Length -lt 100KB) { throw "no still from $edge" }
