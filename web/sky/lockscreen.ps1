@@ -1,6 +1,8 @@
 # Makes the live sky (FLEET-332) the Windows lock-screen picture. Windows shows no live content on the lock
 # screen, so this renders one still of the hosted page in headless Edge and sets it as the lock picture;
 # install-lively.ps1 runs it every 15 minutes, so the lock screen shows the sky of the last quarter hour.
+# The still covers the whole desktop, so it takes the same pack and framing as the spanned wallpaper
+# (the 32:9 set on two screens side by side), and the lock picture is the primary screen's part of it.
 #   powershell -ExecutionPolicy Bypass -File lockscreen.ps1 -Url <hosted page url>
 param([Parameter(Mandatory = $true)][string]$Url)
 $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'
@@ -13,6 +15,9 @@ $out = if ((Test-Path $a) -and (-not (Test-Path $b) -or (Get-Item $a).LastWriteT
 # the Lively folder (home PC), so it writes to TEMP.
 $still = Join-Path $env:TEMP 'live-sky-lock.png'
 $profileDir = Join-Path $env:TEMP 'live-sky-lock'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$desk = [System.Windows.Forms.SystemInformation]::VirtualScreen
+$primary = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 # A hung Edge holds the profile, and a new one then hands its work over and writes nothing, so a run that
 # takes over a minute is killed, and so is one left from before.
 function Stop-Render {
@@ -22,7 +27,8 @@ function Stop-Render {
 for ($try = 0; $try -lt 3; $try++) {
     Stop-Render
     Remove-Item $still -ErrorAction SilentlyContinue
-    $edgeArgs = @('--headless=new', '--disable-gpu', '--hide-scrollbars', '--window-size=3840,2160',
+    $edgeArgs = @('--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1',
+        "--window-size=$($desk.Width),$($desk.Height)",
         '--virtual-time-budget=20000', "`"--user-data-dir=$profileDir`"", "`"--screenshot=$still`"", "`"$Url`"")
     $render = Start-Process $edge -ArgumentList $edgeArgs -PassThru -WindowStyle Hidden
     if (-not $render.WaitForExit(60000)) { Stop-Render }
@@ -31,7 +37,16 @@ for ($try = 0; $try -lt 3; $try++) {
 }
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path $still) -or (Get-Item $still).Length -lt 100KB) { throw "no still from $edge" }
-Move-Item $still $out -Force
+$whole = [System.Drawing.Image]::FromFile($still)
+$part = New-Object System.Drawing.Bitmap $primary.Width, $primary.Height
+$g = [System.Drawing.Graphics]::FromImage($part)
+$g.DrawImage($whole, (New-Object System.Drawing.Rectangle 0, 0, $primary.Width, $primary.Height),
+    (New-Object System.Drawing.Rectangle ($primary.X - $desk.X), ($primary.Y - $desk.Y), $primary.Width, $primary.Height),
+    [System.Drawing.GraphicsUnit]::Pixel)
+$g.Dispose(); $whole.Dispose()
+$part.Save($out, [System.Drawing.Imaging.ImageFormat]::Png)
+$part.Dispose()
+Remove-Item $still
 
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
