@@ -48,9 +48,11 @@ PROMPTS = {
 # grey band stays grey under this edit, and a less blurred mirror comes back as a mirror.
 OUTPAINT = (
     "Edit <Picture 1>. The left and right thirds are blurred. Repaint them as a sharp, natural continuation"
-    " of the same place, so the whole picture is one wide panorama photograph: the same land, water, sky,"
-    " light and season, every shore and ridge running on without a seam. New mountains, trees and shapes,"
-    " not copies of the middle. Keep the middle third exactly as it is."
+    " of the same photograph, so the whole picture is one wide photograph taken with the same camera: the"
+    " same subject at the same size and distance, the same depth of field, light, colours and season, every"
+    " edge and surface running on without a seam. A close-up stays a close-up of more of the same subject;"
+    " a landscape runs on as the same land. Nothing that is not in the middle third. New shapes, not copies"
+    " or mirror images of the middle. Keep the middle third exactly as it is."
 )
 # The day variant of a photo taken at sunrise, sunset or night: otherwise the screens show it all day.
 # It names no sun at all, and so leaves out KEEP: any mention of the sun, even "no sun", paints one in.

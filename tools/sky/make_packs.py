@@ -44,8 +44,8 @@ OUTPAINT_MEGAPIXELS = 1.5
 # An edit that re-frames the scene ghosts in the blend; the night's own ECC sits near 0.55-0.6.
 MIN_ECC = 0.45
 # Under this share of sky (a close-up, an indoor scene) a picture is a still pack: the AI time-of-day edits
-# and the widening invent a sky and a scene that are not there, so each variant is the photo itself in the
-# light of that time (GRADE).
+# invent a sky and a scene that are not there, so each variant is the photo itself in the light of that
+# time (GRADE). The widening still runs: the side check keeps it to the same subject.
 MIN_SKY = 0.02
 # The light of each time of day on a still pack: gains on R, G and B, the median change of the land in the
 # AI variants of 9 packs with sky (2026-11-15); their colourfulness stays about the same.
@@ -56,6 +56,8 @@ GRADE = {
     "night": (0.43, 0.50, 0.79),
 }
 TRIES = 3
+# Seeds a picture's widening may take in all: each run tries TRIES new ones until one matches.
+WIDE_TRIES = 12
 # A better job's turn: an OCR batch takes about 15 minutes; a longer one leaves the pictures for the
 # next hourly run.
 GPU_WAIT_S = 30 * 60
@@ -176,8 +178,9 @@ def make(
 def make_wide(pid: str, server: comfy.Comfy) -> Path | None:
     """Builds WORK/<pid>/wide, the pack at WIDE: the day picture widened by an AI edit, its centre the 16:9
     day picture itself, then the same variants and masks. None when a game or a better job takes the GPU.
-    A widening whose sides do not continue the picture (layers.wide_mismatch) is painted again with a new seed;
-    after TRIES the pack has no wide set and wide screens show its 16:9 set (WORK/<pid>/wide.rejected)."""
+    A widening whose sides do not continue the picture (layers.wide_mismatch) is painted again with a new seed.
+    After TRIES the pack has no wide set for now, and wide screens show its 16:9 set; the next run tries new
+    seeds (WORK/<pid>/wide.tries), and after WIDE_TRIES it stops (WORK/<pid>/wide.rejected)."""
     pack = WORK / pid / "wide"
     day16 = Image.open(WORK / pid / "day_4k.jpg").convert("RGB")
     if (pack / "day_4k.jpg").is_file() and layers.wide_mismatch(
@@ -208,7 +211,9 @@ def make_wide(pid: str, server: comfy.Comfy) -> Path | None:
         mask = Image.new("L", day16.size, 255)
         mask.paste(edge, (0, 0))
         mask.paste(edge.transpose(Image.FLIP_LEFT_RIGHT), (day16.width - 160, 0))
-        for attempt in range(TRIES):
+        tries = WORK / pid / "wide.tries"
+        before = int(tries.read_text()) if tries.is_file() else 0
+        for attempt in range(before, before + TRIES):
             edited = Image.open(
                 io.BytesIO(
                     server.edit(
@@ -225,6 +230,7 @@ def make_wide(pid: str, server: comfy.Comfy) -> Path | None:
                 layers.align(np.asarray(edited), np.asarray(canvas))[0]
             )
             wide.paste(day16, (left, 0), mask)
+            tries.write_text(f"{attempt + 1}\n")
             why = layers.wide_mismatch(wide, day16)
             print(f"{pid}: wide day painted, {why or 'sides match'}", flush=True)
             if not why:
@@ -233,7 +239,8 @@ def make_wide(pid: str, server: comfy.Comfy) -> Path | None:
                 return None
         else:
             shutil.rmtree(pack)
-            (WORK / pid / "wide.rejected").write_text(why + "\n")
+            if before + TRIES >= WIDE_TRIES:
+                (WORK / pid / "wide.rejected").write_text(why + "\n")
             return WORK / pid
         save_jpg(pack, "day", np.asarray(wide))
     day_image = Image.open(pack / "day_4k.jpg").convert("RGB")
@@ -300,11 +307,8 @@ def best_edit(
 
 
 def narrow(pid: str) -> bool:
-    """Whether wide screens show the pack's 16:9 set: a still pack (finish), or no widening matched (make_wide)."""
-    scene = WORK / pid / "scene.json"
-    return (WORK / pid / "wide.rejected").is_file() or (
-        scene.is_file() and json.loads(scene.read_text()).get("still", False)
-    )
+    """Whether wide screens show the pack's 16:9 set for good: no widening matched in WIDE_TRIES seeds."""
+    return (WORK / pid / "wide.rejected").is_file()
 
 
 def main():
