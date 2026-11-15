@@ -14,11 +14,13 @@ const SAMPLES = 40;
 // The sun as a light: its brightness falls off as 1 / (1 + (d / SOURCE)^2), d in sky units (1 unit = 1 px on
 // a 1080p screen). The shafts fade as 1 / (1 + (d / LENGTH)^2).
 const SOURCE = 150;
-const LENGTH = 300;
+const LENGTH = 220;
 // Share of the light a full cloud takes per ray-map pixel.
 const ABSORB = 0.15;
-const GAIN = 2.4;
+const GAIN = 2;
 const HALO = 70;
+// Ray-map pixels of blur on the shafts' edges, as the sun's disc and the air soften them.
+const SOFT = 3;
 const ONE_PX_SCALE = 1920 / 180;
 // The shine moves slowly: 15 frames a second are enough.
 export const FRAME_MS = 66;
@@ -70,6 +72,29 @@ function shafts(open, source, sx, sy) {
   return out;
 }
 
+// A box blur of SOFT pixels, across then down, twice.
+function soften(a) {
+  let from = a, to = new Float32Array(W * H);
+  for (let pass = 0; pass < 4; pass++) {
+    const across = pass % 2 === 0;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        let sum = 0, n = 0;
+        for (let k = -SOFT; k <= SOFT; k++) {
+          const qx = across ? x + k : x, qy = across ? y : y + k;
+          if (qx >= 0 && qy >= 0 && qx < W && qy < H) {
+            sum += from[qy * W + qx];
+            n++;
+          }
+        }
+        to[y * W + x] = sum / n;
+      }
+    }
+    [from, to] = [to, from];
+  }
+  return from;
+}
+
 // The shine of a composed frame canvas, read before the sun's glow is drawn, or null when the sun is down
 // or the sky is overcast. haloShows is false when the disc itself is behind the land or off the surface.
 export function build(canvas, frame, sun, fx, haloShows) {
@@ -104,7 +129,7 @@ export function occlude(shine, cover) {
   const open = cover ? shine.open.map((v, i) => v * (1 - cover[i])) : shine.open;
   const ix = Math.max(0, Math.min(W - 1, Math.floor(shine.rx))), iy = Math.max(0, Math.min(H - 1, Math.floor(shine.ry)));
   shine.sunOpen = open[iy * W + ix];
-  const rays = shafts(open, shine.source, shine.rx, shine.ry);
+  const rays = soften(shafts(open, shine.source, shine.rx, shine.ry));
   const data = shine.ctx.createImageData(W, H);
   const c = shine.color;
   for (let i = 0; i < W * H; i++) {

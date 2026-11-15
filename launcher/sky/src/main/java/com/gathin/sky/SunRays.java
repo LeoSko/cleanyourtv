@@ -30,11 +30,13 @@ final class SunRays {
      * on a 1080p screen). The shafts fade as 1 / (1 + (d / LENGTH)^2).
      */
     private static final float SOURCE = 150;
-    private static final float LENGTH = 300;
+    private static final float LENGTH = 220;
     /** Share of the light a full cloud takes per ray-map pixel. */
     private static final float ABSORB = 0.15f;
-    private static final float GAIN = 2.4f;
+    private static final float GAIN = 2;
     private static final float HALO = 70;
+    /** Ray-map pixels of blur on the shafts' edges, as the sun's disc and the air soften them. */
+    private static final int SOFT = 3;
     private static final double ONE_PX_SCALE = 1920 / 180.0;
 
     /** The ray map on screen: the main thread swaps in each new one. */
@@ -118,7 +120,7 @@ final class SunRays {
         int sx = Math.max(0, Math.min(W - 1, (int) rx));
         int sy = Math.max(0, Math.min(H - 1, (int) ry));
         sunOpen = through[sy * W + sx];
-        float[] rays = shafts(through, rx, ry, source2);
+        float[] rays = soften(shafts(through, rx, ry, source2));
         int[] pixels = new int[W * H];
         for (int i = 0; i < pixels.length; i++) {
             pixels[i] = SkyModel.withAlpha(color, Math.min(1, rays[i] * GAIN * weight[i]));
@@ -224,6 +226,34 @@ final class SunRays {
             }
         }
         return out;
+    }
+
+    /** A box blur of {@link #SOFT} pixels, across then down, twice. */
+    private static float[] soften(float[] a) {
+        float[] from = a;
+        float[] to = new float[W * H];
+        for (int pass = 0; pass < 4; pass++) {
+            boolean across = pass % 2 == 0;
+            for (int y = 0; y < H; y++) {
+                for (int x = 0; x < W; x++) {
+                    float sum = 0;
+                    int n = 0;
+                    for (int k = -SOFT; k <= SOFT; k++) {
+                        int qx = across ? x + k : x;
+                        int qy = across ? y : y + k;
+                        if (qx >= 0 && qy >= 0 && qx < W && qy < H) {
+                            sum += from[qy * W + qx];
+                            n++;
+                        }
+                    }
+                    to[y * W + x] = sum / n;
+                }
+            }
+            float[] swap = from;
+            from = to;
+            to = swap;
+        }
+        return from;
     }
 
     /** Main thread: one frame of the shine at {@code uptime} milliseconds. */
