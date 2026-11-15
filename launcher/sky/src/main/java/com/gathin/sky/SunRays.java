@@ -11,50 +11,60 @@ import android.util.Log;
 import java.util.Locale;
 
 /**
- * The sun's shine (FLEET-361): god rays and a halo that breathe and sway slowly while the sun is up.
+ * The sun's shine (FLEET-361, FLEET-362): god rays and a halo that breathe and sway slowly while the sun is up.
  *
- * Once a minute, on the worker thread, the rays come from the composed frame at 240x135: the bright sky
- * (the sun's disc, lit clouds) is the light, the land in front of it blocks it, and each pixel gathers the
- * light on its line to the sun (light scattering as a radial blur, GPU Gems 3 ch. 13). Far air scatters
- * more than near air, so the depth map weights the rays: they show over the far hills and the sky, and
- * fade over the near buildings. Each frame then draws the ray map twice, the second copy turned a little
- * about the sun, so the shafts drift.
+ * Once a minute, on the worker thread, before the sun's glow is drawn, the picture is read at 240x135. The
+ * land and the picture's clouds (bright and grey-white, where clear sky is blue) block the sun, and the live
+ * clouds (WeatherLayer.cover) block it too. Each pixel walks its line to the sun and keeps the share of the
+ * sun's light that gets through, so light shafts come through the gaps and shadow shafts trail behind each
+ * cloud. Far air scatters more than near air, so the depth map weights the rays. Each frame then draws the
+ * ray map twice, the second copy turned a little about the sun, so the shafts drift.
  */
 final class SunRays {
     /** The ray map's grid; WeatherLayer gives the live cloud cover on the same grid. */
     static final int W = 240;
     static final int H = 135;
     private static final int SAMPLES = 40;
-    /** How far toward the sun each pixel looks, as a share of the way. */
-    private static final float REACH = 0.85f;
-    private static final float DECAY = 0.96f;
-    /** Luminance from which the sky gives light. */
-    private static final float BRIGHT = 0.55f;
+    /**
+     * The sun as a light: its brightness falls off as 1 / (1 + (d / SOURCE)^2), d in sky units (1 unit = 1 px
+     * on a 1080p screen). The shafts fade as 1 / (1 + (d / LENGTH)^2).
+     */
+    private static final float SOURCE = 25;
+    private static final float LENGTH = 350;
+    /** Share of the light a full cloud takes per ray-map pixel. */
+    private static final float ABSORB = 0.08f;
+    private static final float GAIN = 2;
+    private static final float HALO = 70;
     private static final double ONE_PX_SCALE = 1920 / 180.0;
 
     /** The ray map on screen: the main thread swaps in each new one. */
     private Bitmap map;
-    /** The bright sky's light, the weight of each pixel (shafts, strength, depth) and the sun on the grid. */
-    private final float[] light;
+    /** Where the picture lets the sun through, the weight of each pixel (depth, length) and the sun on the grid. */
+    private final float[] open;
     private final float[] weight;
     private final float rx;
     private final float ry;
+    /** The sun's light radius on the grid, squared. */
+    private final float source2;
     private final int color;
     private final float sunX;
     private final float sunY;
-    private final float halo;
     private final RadialGradient haloShader;
+    private final float halo;
     private final boolean haloShows;
+    /** How open the sky is at the sun, 0 to 1: the halo dims behind a cloud. */
+    private volatile float sunOpen = 1;
     private final Paint paint = SkyMask.mode(PorterDuff.Mode.SCREEN);
     private final Rect dst;
 
-    private SunRays(float[] light, float[] weight, float sunX, float sunY, float halo, int color,
+    private SunRays(float[] open, float[] weight, float unit, float sunX, float sunY, float halo, int color,
                     boolean haloShows, int width, int height) {
-        this.light = light;
+        this.open = open;
         this.weight = weight;
         this.color = color;
         rx = sunX / width * W;
         ry = sunY / height * H;
+        source2 = SOURCE * unit * SOURCE * unit;
         this.sunX = sunX;
         this.sunY = sunY;
         this.halo = halo;
@@ -65,8 +75,9 @@ final class SunRays {
     }
 
     /**
-     * Worker thread: the shine of a composed {@code frame}, or null when the sun is down or the sky is
-     * overcast. {@code haloShows} is false when the disc itself is behind the land or off the surface.
+     * Worker thread: the shine of a composed {@code frame}, read before the sun's glow is drawn, or null when
+     * the sun is down or the sky is overcast. {@code haloShows} is false when the disc itself is behind the
+     * land or off the surface.
      */
     static SunRays build(Bitmap frame, SkyFrame f, SkyModel.Effects fx, boolean haloShows) {
         double alt = f.sun.alt;
@@ -78,35 +89,39 @@ final class SunRays {
         // Partial clouds show the shafts best; a low sun gives longer, warmer ones.
         float strength = (0.5f + 0.3f * Math.min(1, fx.clouds * 2)) * (alt < 20 ? 1 : 0.75f);
         int color = SkyModel.lerpColor(0xFFFFD9A0, 0xFFFFF6E6, (float) Math.max(0, Math.min(1, alt / 25)));
-        int seed = f.pack.dir.getName().hashCode();
+        float unit = (float) (f.projection.scale / ONE_PX_SCALE) * W / f.width;
         float[] weight = new float[W * H];
         for (int y = 0; y < H; y++) {
             for (int x = 0; x < W; x++) {
-                float far = f.fog.at(x + 0.5f, y + 0.5f, W, H);
-                weight[y * W + x] = shafts(Math.atan2(y - ry, x - rx), seed) * strength * (0.25f + 0.75f * far);
+                float d = (float) Math.hypot(x + 0.5f - rx, y + 0.5f - ry) / (LENGTH * unit);
+                weight[y * W + x] = strength * (0.25f + 0.75f * f.fog.at(x + 0.5f, y + 0.5f, W, H)) / (1 + d * d);
             }
         }
-        float halo = (float) (150 * f.projection.scale / ONE_PX_SCALE);
-        SunRays shine = new SunRays(light(frame, f.sky), weight, sunX, sunY, halo, color, haloShows, f.width, f.height);
+        float halo = (float) (HALO * f.projection.scale / ONE_PX_SCALE);
+        SunRays shine = new SunRays(open(frame, f.sky), weight, unit, sunX, sunY, halo, color, haloShows,
+                f.width, f.height);
         shine.map = shine.occlude(null);
         shine.log(f);
         return shine;
     }
 
     /**
-     * Worker thread: the ray map with the live clouds blocking the light; {@code cover} is their opacity on
-     * the grid (WeatherLayer.cover), null for none. The rays then break and move with the cloud gaps.
+     * Worker thread: the ray map with the live clouds blocking the light too; {@code cover} is their opacity
+     * on the grid (WeatherLayer.cover), null for none. The rays then break and move with the cloud gaps.
      */
     Bitmap occlude(float[] cover) {
-        float[] open = light;
+        float[] through = open;
         if (cover != null) {
-            open = new float[W * H];
-            for (int i = 0; i < open.length; i++) open[i] = light[i] * (1 - cover[i]);
+            through = new float[W * H];
+            for (int i = 0; i < through.length; i++) through[i] = open[i] * (1 - cover[i]);
         }
-        float[] rays = gather(open, rx, ry);
+        int sx = Math.max(0, Math.min(W - 1, (int) rx));
+        int sy = Math.max(0, Math.min(H - 1, (int) ry));
+        sunOpen = through[sy * W + sx];
+        float[] rays = shafts(through);
         int[] pixels = new int[W * H];
         for (int i = 0; i < pixels.length; i++) {
-            pixels[i] = SkyModel.withAlpha(color, Math.min(1, rays[i] * 1.6f) * weight[i]);
+            pixels[i] = SkyModel.withAlpha(color, Math.min(1, rays[i] * GAIN * weight[i]));
         }
         return Bitmap.createBitmap(pixels, W, H, Bitmap.Config.ARGB_8888);
     }
@@ -129,7 +144,7 @@ final class SunRays {
         map = next;
     }
 
-    /** One line a minute: the rays' alpha over far land and over near land, so the depth weight shows. */
+    /** One line a minute: the rays' alpha over far land and over near land, and the sky open at the sun. */
     private void log(SkyFrame f) {
         int[] pixels = new int[W * H];
         map.getPixels(pixels, 0, W, 0, 0, W, H);
@@ -142,58 +157,65 @@ final class SunRays {
                 sums[band + 1]++;
             }
         }
-        Log.i("SunRays", String.format(Locale.ROOT, "rays at %.0f,%.0f: land alpha far %.3f, near %.3f",
-                sunX, sunY, sums[0] / Math.max(1, sums[1]), sums[2] / Math.max(1, sums[3])));
+        Log.i("SunRays", String.format(Locale.ROOT, "rays at %.0f,%.0f: land alpha far %.3f, near %.3f, open at sun %.2f",
+                sunX, sunY, sums[0] / Math.max(1, sums[1]), sums[2] / Math.max(1, sums[3]), sunOpen));
     }
 
-    /**
-     * Shafts and gaps around the sun, 0.15 to 1, by the angle from it: three waves with phases fixed by
-     * {@code seed}, so a picture keeps its shafts and the turning copy in {@link #draw} makes them drift.
-     */
-    static float shafts(double angle, int seed) {
-        double n = Math.sin(angle * 7 + (seed & 0xFF)) * 0.5 + Math.sin(angle * 13 + (seed >> 8 & 0xFF)) * 0.3
-                + Math.sin(angle * 29 + (seed >> 16 & 0xFF)) * 0.2;
-        return (float) Math.max(0.15, Math.min(1, 0.45 + 0.8 * n));
-    }
-
-    /** The light at each ray-map pixel: bright sky only, 0 to 1. */
-    private static float[] light(Bitmap frame, SkyMask sky) {
+    /** Where the sun's light gets through the picture, 0 to 1: blue sky lets it through, land and clouds do not. */
+    private static float[] open(Bitmap frame, SkyMask sky) {
         Bitmap small = Bitmap.createScaledBitmap(frame, W, H, true);
         int[] pixels = new int[W * H];
         small.getPixels(pixels, 0, W, 0, 0, W, H);
         small.recycle();
-        float[] light = new float[W * H];
-        for (int y = 0; y < H; y++) {
-            for (int x = 0; x < W; x++) {
-                int c = pixels[y * W + x];
-                float lum = (0.2126f * ((c >> 16) & 0xFF) + 0.7152f * ((c >> 8) & 0xFF) + 0.0722f * (c & 0xFF)) / 255;
-                float over = Math.max(0, (lum - BRIGHT) / (1 - BRIGHT));
-                light[y * W + x] = over * over * sky.at(x + 0.5f, y + 0.5f, W, H);
-            }
+        float[] open = new float[W * H];
+        for (int i = 0; i < open.length; i++) {
+            open[i] = sky.at(i % W + 0.5f, i / W + 0.5f, W, H) * (1 - cloud(pixels[i]));
         }
-        return light;
+        return open;
     }
 
-    /** Each pixel sums the light on its way to the sun at {@code sx}, {@code sy} (ray-map pixels). */
-    private static float[] gather(float[] light, float sx, float sy) {
+    /** How much of a sky pixel is cloud, 0 to 1: bright and grey-white, where clear sky is blue. */
+    static float cloud(int c) {
+        int r = (c >> 16) & 0xFF;
+        int g = (c >> 8) & 0xFF;
+        int b = c & 0xFF;
+        int max = Math.max(r, Math.max(g, b));
+        float sat = max == 0 ? 0 : (max - Math.min(r, Math.min(g, b))) / (float) max;
+        float lum = (0.2126f * r + 0.7152f * g + 0.0722f * b) / 255;
+        return clamp((lum - 0.5f) / 0.3f) * clamp(1 - sat / 0.25f);
+    }
+
+    private static float clamp(float v) {
+        return Math.max(0, Math.min(1, v));
+    }
+
+    /**
+     * Each pixel walks to the sun: the light of each step that reaches the pixel past what lies between,
+     * against the light with nothing between. Off the grid the way is open.
+     */
+    private float[] shafts(float[] through) {
         float[] out = new float[W * H];
         for (int y = 0; y < H; y++) {
             for (int x = 0; x < W; x++) {
-                float dx = (sx - x) * REACH / SAMPLES;
-                float dy = (sy - y) * REACH / SAMPLES;
-                float px = x;
-                float py = y;
-                float weight = 1;
-                float sum = 0;
+                float dx = (rx - x) / SAMPLES;
+                float dy = (ry - y) / SAMPLES;
+                float absorb = ABSORB * (float) Math.hypot(dx, dy);
+                float px = x + 0.5f;
+                float py = y + 0.5f;
+                float left = 1;
+                float lit = 0;
+                float all = 0;
                 for (int i = 0; i < SAMPLES; i++) {
+                    int ix = (int) Math.floor(px);
+                    int iy = (int) Math.floor(py);
+                    if (ix >= 0 && iy >= 0 && ix < W && iy < H) left *= Math.max(0, 1 - absorb * (1 - through[iy * W + ix]));
                     px += dx;
                     py += dy;
-                    int ix = (int) px;
-                    int iy = (int) py;
-                    if (ix >= 0 && iy >= 0 && ix < W && iy < H) sum += light[iy * W + ix] * weight;
-                    weight *= DECAY;
+                    float s = 1 / (1 + ((px - rx) * (px - rx) + (py - ry) * (py - ry)) / source2);
+                    lit += s * left;
+                    all += s;
                 }
-                out[y * W + x] = sum * 4f / SAMPLES;
+                out[y * W + x] = all > 0 ? lit / all : 0;
             }
         }
         return out;
@@ -217,7 +239,7 @@ final class SunRays {
         float swell = (float) (1 + 0.12 * Math.sin(t * 2 * Math.PI / 5));
         canvas.scale(swell, swell);
         paint.setShader(haloShader);
-        paint.setAlpha(Math.round(255 * breath));
+        paint.setAlpha(Math.round(255 * breath * (0.3f + 0.7f * sunOpen)));
         canvas.drawCircle(0, 0, halo, paint);
         canvas.restore();
     }

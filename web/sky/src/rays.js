@@ -1,75 +1,73 @@
-// The sun's shine (FLEET-361): god rays and a halo that breathe and sway slowly; a port of SunRays.java.
-// Once a minute the rays come from the composed frame at 240x135: the bright sky is the light, the land
-// blocks it, each pixel gathers the light on its line to the sun, and the depth map lets far air scatter
-// more than near air. Each frame draws the ray map twice, the second copy turned a little about the sun.
+// The sun's shine (FLEET-361, FLEET-362): god rays and a halo that breathe and sway slowly; a port of SunRays.java.
+// Once a minute, before the sun's glow is drawn, the picture is read at 240x135. The land and the picture's
+// clouds (bright and grey-white, where clear sky is blue) block the sun, and the live clouds
+// (WeatherLayer.cover) block it too. Each pixel walks its line to the sun and keeps the share of the sun's
+// light that gets through, so light shafts come through the gaps and shadow shafts trail behind each cloud.
+// The depth map lets far air scatter more than near air. Each frame draws the ray map twice, the second
+// copy turned a little about the sun.
 import * as SkyModel from './model.js';
 import { layer, radial } from './model.js';
 
 const W = 240;
 const H = 135;
 const SAMPLES = 40;
-// How far toward the sun each pixel looks, as a share of the way.
-const REACH = 0.85;
-const DECAY = 0.96;
-// Luminance from which the sky gives light.
-const BRIGHT = 0.55;
+// The sun as a light: its brightness falls off as 1 / (1 + (d / SOURCE)^2), d in sky units (1 unit = 1 px on
+// a 1080p screen). The shafts fade as 1 / (1 + (d / LENGTH)^2).
+const SOURCE = 25;
+const LENGTH = 350;
+// Share of the light a full cloud takes per ray-map pixel.
+const ABSORB = 0.08;
+const GAIN = 2;
+const HALO = 70;
 const ONE_PX_SCALE = 1920 / 180;
 // The shine moves slowly: 15 frames a second are enough.
 export const FRAME_MS = 66;
 
-// Java's String.hashCode, so a pack has the same shafts on the projector and the PCs.
-function hash(text) {
-  let h = 0;
-  for (let i = 0; i < text.length; i++) h = (Math.imul(h, 31) + text.charCodeAt(i)) | 0;
-  return h;
-}
+const clamp = (v) => Math.max(0, Math.min(1, v));
 
-// Shafts and gaps around the sun, 0.15 to 1, by the angle from it: three waves with phases fixed by seed.
-function shafts(angle, seed) {
-  const n = Math.sin(angle * 7 + (seed & 0xff)) * 0.5 + Math.sin(angle * 13 + ((seed >> 8) & 0xff)) * 0.3
-    + Math.sin(angle * 29 + ((seed >> 16) & 0xff)) * 0.2;
-  return Math.max(0.15, Math.min(1, 0.45 + 0.8 * n));
-}
-
-// The light at each ray-map pixel: bright sky only, 0 to 1.
-function lightOf(canvas, sky) {
+// Where the sun's light gets through the picture, 0 to 1: blue sky lets it through, land and clouds do not.
+function openOf(canvas, sky) {
   const small = layer(W, H);
   small.ctx.drawImage(canvas, 0, 0, W, H);
   const px = small.ctx.getImageData(0, 0, W, H).data;
-  const light = new Float32Array(W * H);
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const i = y * W + x;
-      const lum = (0.2126 * px[i * 4] + 0.7152 * px[i * 4 + 1] + 0.0722 * px[i * 4 + 2]) / 255;
-      const over = Math.max(0, (lum - BRIGHT) / (1 - BRIGHT));
-      light[i] = over * over * sky.at(x + 0.5, y + 0.5, W, H);
-    }
+  const open = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) {
+    const r = px[i * 4], g = px[i * 4 + 1], b = px[i * 4 + 2];
+    const max = Math.max(r, g, b);
+    const sat = max === 0 ? 0 : (max - Math.min(r, g, b)) / max;
+    const cloud = clamp(((0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 - 0.5) / 0.3) * clamp(1 - sat / 0.25);
+    open[i] = sky.at(i % W + 0.5, Math.floor(i / W) + 0.5, W, H) * (1 - cloud);
   }
-  return light;
+  return open;
 }
 
-// Each pixel sums the light on its way to the sun at sx, sy (ray-map pixels).
-function gather(light, sx, sy) {
+// Each pixel walks to the sun at sx, sy (ray-map pixels): the light of each step that reaches the pixel past
+// what lies between, against the light with nothing between. Off the grid the way is open.
+function shafts(open, source, sx, sy) {
   const out = new Float32Array(W * H);
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
-      const dx = (sx - x) * REACH / SAMPLES, dy = (sy - y) * REACH / SAMPLES;
-      let px = x, py = y, weight = 1, sum = 0;
+      const dx = (sx - x) / SAMPLES, dy = (sy - y) / SAMPLES;
+      const absorb = ABSORB * Math.hypot(dx, dy);
+      let px = x + 0.5, py = y + 0.5, through = 1, lit = 0, all = 0;
       for (let i = 0; i < SAMPLES; i++) {
+        const ix = Math.floor(px), iy = Math.floor(py);
+        const inside = ix >= 0 && iy >= 0 && ix < W && iy < H;
+        if (inside) through *= Math.max(0, 1 - absorb * (1 - open[iy * W + ix]));
         px += dx;
         py += dy;
-        const ix = Math.floor(px), iy = Math.floor(py);
-        if (ix >= 0 && iy >= 0 && ix < W && iy < H) sum += light[iy * W + ix] * weight;
-        weight *= DECAY;
+        const s = source(px, py);
+        lit += s * through;
+        all += s;
       }
-      out[y * W + x] = sum * 4 / SAMPLES;
+      out[y * W + x] = all > 0 ? lit / all : 0;
     }
   }
   return out;
 }
 
-// The shine of a composed frame canvas, or null when the sun is down or the sky is overcast. haloShows is
-// false when the disc itself is behind the land or off the surface.
+// The shine of a composed frame canvas, read before the sun's glow is drawn, or null when the sun is down
+// or the sky is overcast. haloShows is false when the disc itself is behind the land or off the surface.
 export function build(canvas, frame, sun, fx, haloShows) {
   if (sun.alt < -1 || fx.overcast) return null;
   const p = frame.projection;
@@ -78,31 +76,35 @@ export function build(canvas, frame, sun, fx, haloShows) {
   // Partial clouds show the shafts best; a low sun gives longer, warmer ones.
   const strength = (0.5 + 0.3 * Math.min(1, fx.clouds * 2)) * (sun.alt < 20 ? 1 : 0.75);
   const color = SkyModel.lerpColor(0xffd9a0, 0xfff6e6, Math.max(0, Math.min(1, sun.alt / 25)));
-  const seed = hash(frame.pack.id);
+  const unit = p.scale / ONE_PX_SCALE * W / frame.width;
   const weight = new Float32Array(W * H);
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
-      const far = frame.fog.at(x + 0.5, y + 0.5, W, H);
-      weight[y * W + x] = shafts(Math.atan2(y - ry, x - rx), seed) * strength * (0.25 + 0.75 * far);
+      const d = Math.hypot(x + 0.5 - rx, y + 0.5 - ry) / (LENGTH * unit);
+      weight[y * W + x] = strength * (0.25 + 0.75 * frame.fog.at(x + 0.5, y + 0.5, W, H)) / (1 + d * d);
     }
   }
-  const halo = 150 * p.scale / ONE_PX_SCALE;
   const map = layer(W, H);
-  const shine = { map: map.canvas, ctx: map.ctx, light: lightOf(canvas, frame.sky), weight, rx, ry,
-    sunX, sunY, halo, color, haloShows, width: frame.width, height: frame.height };
+  const shine = { map: map.canvas, ctx: map.ctx, open: openOf(canvas, frame.sky), weight, rx, ry,
+    source: (x, y) => 1 / (1 + ((x - rx) ** 2 + (y - ry) ** 2) / (SOURCE * unit) ** 2),
+    sunX, sunY, halo: HALO * p.scale / ONE_PX_SCALE, color, haloShows, sunOpen: 1,
+    width: frame.width, height: frame.height };
   occlude(shine, null);
   return shine;
 }
 
-// Redraws the ray map with the live clouds blocking the light: cover is their opacity on the W x H grid
-// (WeatherLayer.cover), null for none. The rays then break and move with the cloud gaps.
+// Redraws the ray map with the live clouds blocking the light too: cover is their opacity on the W x H grid
+// (WeatherLayer.cover), null for none. The rays then break and move with the cloud gaps, and the halo dims
+// by how much of the sun is hidden.
 export function occlude(shine, cover) {
-  const open = cover ? shine.light.map((v, i) => v * (1 - cover[i])) : shine.light;
-  const rays = gather(open, shine.rx, shine.ry);
+  const open = cover ? shine.open.map((v, i) => v * (1 - cover[i])) : shine.open;
+  const ix = Math.max(0, Math.min(W - 1, Math.floor(shine.rx))), iy = Math.max(0, Math.min(H - 1, Math.floor(shine.ry)));
+  shine.sunOpen = open[iy * W + ix];
+  const rays = shafts(open, shine.source, shine.rx, shine.ry);
   const data = shine.ctx.createImageData(W, H);
   const c = shine.color;
   for (let i = 0; i < W * H; i++) {
-    const a = Math.min(1, rays[i] * 1.6) * shine.weight[i];
+    const a = Math.min(1, rays[i] * GAIN * shine.weight[i]);
     data.data.set([(c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff, Math.round(a * 255)], i * 4);
   }
   shine.ctx.putImageData(data, 0, 0);
@@ -126,7 +128,7 @@ export function draw(ctx, shine, now) {
   ctx.restore();
   if (shine.haloShows) {
     const swell = 1 + 0.12 * Math.sin(t * 2 * Math.PI / 5);
-    ctx.globalAlpha = breath;
+    ctx.globalAlpha = breath * (0.3 + 0.7 * shine.sunOpen);
     ctx.fillStyle = radial(ctx, shine.sunX, shine.sunY, shine.halo * swell, shine.color,
       [[0, 0.55], [0.3, 0.18], [1, 0]]);
     ctx.fillRect(shine.sunX - shine.halo * 2, shine.sunY - shine.halo * 2, shine.halo * 4, shine.halo * 4);

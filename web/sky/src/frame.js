@@ -130,11 +130,12 @@ export class SkyFrame {
       ctx.fillStyle = `rgba(0,0,0,${dim})`;
       ctx.fillRect(0, 0, this.width, this.height);
     }
-    this.drawBodies(ctx, place, { sun, glow }, fx);
-    const stars = SkyBodies.stars(this.projection, place, sun.alt, fx, this.sky);
+    // The rays read the picture's clouds before the sun's glow whitens the sky round it.
     const x = this.projection.x(sun.az), y = this.projection.y(sun.alt);
     const disc = x >= 0 && x < this.width && y >= 0 && this.sky.at(x, y, this.width, this.height) > 0.5;
     const shine = SunRays.build(canvas, this, sun, fx, disc);
+    this.drawBodies(ctx, place, { sun, glow }, fx);
+    const stars = SkyBodies.stars(this.projection, place, sun.alt, fx, this.sky);
     this.back = 1 - this.back;
     return { canvas, stars, sun, glow, blend, shine };
   }
