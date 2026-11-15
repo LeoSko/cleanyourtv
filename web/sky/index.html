@@ -569,10 +569,10 @@ const SAMPLES = 40;
 // The sun as a light: its brightness falls off as 1 / (1 + (d / SOURCE)^2), d in sky units (1 unit = 1 px on
 // a 1080p screen). The shafts fade as 1 / (1 + (d / LENGTH)^2).
 const SOURCE = 25;
-const LENGTH = 350;
+const LENGTH = 300;
 // Share of the light a full cloud takes per ray-map pixel.
-const ABSORB = 0.08;
-const GAIN = 2;
+const ABSORB = 0.15;
+const GAIN = 1.6;
 const HALO = 70;
 const ONE_PX_SCALE = 1920 / 180;
 // The shine moves slowly: 15 frames a second are enough.
@@ -1422,6 +1422,7 @@ const FIXED_CODE = Math.trunc(number('code', -1));
 const FIXED_CLOUDS = Math.trunc(number('clouds', -1));
 // shine=0 leaves out the sun's shine: a still with and one without it show what it adds.
 const SHINE = query.get('shine') !== '0';
+const FIXED_PACK = query.get('pack') || '';
 // Open-Meteo's forecast endpoint, set on the canvas like the launcher's weather_api.
 const WEATHER_API = canvas.dataset.weatherApi;
 const FIELDS = 'temperature_2m,weather_code,is_day,cloud_cover,precipitation,rain,snowfall,wind_speed_10m,'
@@ -1522,7 +1523,7 @@ async function fetchCurrent() {
   state.currentAt = Date.now();
   const { revs, order } = state;
   try {
-    state.wantedId = (await getJson(url('current'))).id || '';
+    state.wantedId = FIXED_PACK || (await getJson(url('current'))).id || '';
   } catch {
     state.wantedId = '';
   }

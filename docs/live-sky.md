@@ -103,7 +103,7 @@ from the modules in `web/sky/src` and the star catalog; run it after a change an
 serves it at `/api/tv/device/sky/web/index.html?token=T&facing=270`, so every route below is relative to it.
 
 - URL parameters: `token` (required), `facing` (default 180), `lat`, `lon` (default Limassol), and the debug
-  overrides `time=2026-11-12T19:30` (local time), `code=<WMO code>`, `clouds=<0-100>`, `shine=0` (no sun shine).
+  overrides `time=2026-11-12T19:30` (local time), `code=<WMO code>`, `clouds=<0-100>`, `shine=0` (no sun shine), `pack=<id>` (one pack, not the shared pick).
 - All screens show the same pack: `GET /api/tv/device/sky/current?token=` gives `{"id"}`, read every 30
   seconds; without it, the first id of the index's `order`, else the first pack. A new id crossfades in.
 - A double click on the desktop (Lively forwards the mouse) sends `POST /api/tv/device/sky/next?token=`

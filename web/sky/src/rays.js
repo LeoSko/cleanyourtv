@@ -14,10 +14,10 @@ const SAMPLES = 40;
 // The sun as a light: its brightness falls off as 1 / (1 + (d / SOURCE)^2), d in sky units (1 unit = 1 px on
 // a 1080p screen). The shafts fade as 1 / (1 + (d / LENGTH)^2).
 const SOURCE = 25;
-const LENGTH = 350;
+const LENGTH = 300;
 // Share of the light a full cloud takes per ray-map pixel.
-const ABSORB = 0.08;
-const GAIN = 2;
+const ABSORB = 0.15;
+const GAIN = 1.6;
 const HALO = 70;
 const ONE_PX_SCALE = 1920 / 180;
 // The shine moves slowly: 15 frames a second are enough.

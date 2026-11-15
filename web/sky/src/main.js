@@ -22,6 +22,7 @@ const FIXED_CODE = Math.trunc(number('code', -1));
 const FIXED_CLOUDS = Math.trunc(number('clouds', -1));
 // shine=0 leaves out the sun's shine: a still with and one without it show what it adds.
 const SHINE = query.get('shine') !== '0';
+const FIXED_PACK = query.get('pack') || '';
 // Open-Meteo's forecast endpoint, set on the canvas like the launcher's weather_api.
 const WEATHER_API = canvas.dataset.weatherApi;
 const FIELDS = 'temperature_2m,weather_code,is_day,cloud_cover,precipitation,rain,snowfall,wind_speed_10m,'
@@ -122,7 +123,7 @@ async function fetchCurrent() {
   state.currentAt = Date.now();
   const { revs, order } = state;
   try {
-    state.wantedId = (await getJson(url('current'))).id || '';
+    state.wantedId = FIXED_PACK || (await getJson(url('current'))).id || '';
   } catch {
     state.wantedId = '';
   }

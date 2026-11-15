@@ -30,10 +30,10 @@ final class SunRays {
      * on a 1080p screen). The shafts fade as 1 / (1 + (d / LENGTH)^2).
      */
     private static final float SOURCE = 25;
-    private static final float LENGTH = 350;
+    private static final float LENGTH = 300;
     /** Share of the light a full cloud takes per ray-map pixel. */
-    private static final float ABSORB = 0.08f;
-    private static final float GAIN = 2;
+    private static final float ABSORB = 0.15f;
+    private static final float GAIN = 1.6f;
     private static final float HALO = 70;
     private static final double ONE_PX_SCALE = 1920 / 180.0;
 
