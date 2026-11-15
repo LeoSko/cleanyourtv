@@ -13,7 +13,7 @@ import base64
 import io
 import json
 import os
-import shlex
+import shutil
 import subprocess
 import sys
 import urllib.request
@@ -25,11 +25,10 @@ from PIL import Image, ImageFilter, ImageOps
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import comfy
 import layers
+from publish import upload
 
 ARCHIVE = "https://www.bing.com/HPImageArchive.aspx?format=js&n=8&idx=0&mkt=en-US"
 WORK = Path(os.getenv("SKY_WORK_DIR", Path.home() / ".cache/cleanyourtv-sky"))
-HOST = os.getenv("TV_PUBLISH_HOST", "root@80.241.209.41")
-REMOTE = os.getenv("TV_PUBLISH_DIR", "/opt/tg-intel/data/tv") + "/sky"
 OLLAMA = os.getenv("OLLAMA_URL", "http://localhost:11434")
 VISION = os.getenv("SKY_VISION_MODEL", "huihui_ai/qwen3-vl-abliterated:8b-instruct")
 # The home-pc GPU broker (FLEET-353): the sky packs take the GPU last (priority 6), for ComfyUI's edit
@@ -167,10 +166,16 @@ def make(
 
 def make_wide(pid: str, server: comfy.Comfy) -> Path | None:
     """Builds WORK/<pid>/wide, the pack at WIDE: the day picture widened by an AI edit, its centre the 16:9
-    day picture itself, then the same variants and masks. None when a game or a better job takes the GPU."""
+    day picture itself, then the same variants and masks. None when a game or a better job takes the GPU.
+    A widening whose sides do not continue the picture (layers.wide_mismatch) is painted again with a new seed;
+    after TRIES the pack has no wide set and wide screens show its 16:9 set (WORK/<pid>/wide.rejected)."""
     pack = WORK / pid / "wide"
-    pack.mkdir(exist_ok=True)
     day16 = Image.open(WORK / pid / "day_4k.jpg").convert("RGB")
+    if (pack / "day_4k.jpg").is_file() and layers.wide_mismatch(
+        Image.open(pack / "day_4k.jpg"), day16
+    ):
+        shutil.rmtree(pack)
+    pack.mkdir(exist_ok=True)
     left = (WIDE[0] - day16.width) // 2
     if not (pack / "day.jpg").is_file():
         if gpu_yield():
@@ -189,21 +194,39 @@ def make_wide(pid: str, server: comfy.Comfy) -> Path | None:
         canvas.paste(day16, (left, 0))
         canvas.save(pack / f"{pid}_outpaint.jpg", quality=95)
         uploaded = server.upload(pack / f"{pid}_outpaint.jpg")
-        edited = Image.open(
-            io.BytesIO(
-                server.edit(uploaded, comfy.OUTPAINT, 2, OUTPAINT_MEGAPIXELS, WIDE)
-            )
-        ).convert("RGB")
-        # The edit moves the scene a little: aligned, the original in the middle lands on its own copy.
-        wide = Image.fromarray(layers.align(np.asarray(edited), np.asarray(canvas))[0])
         # The middle stays the sharp original; a soft edge 160 px wide hides the join.
         edge = Image.linear_gradient("L").rotate(90).resize((160, WIDE[1]))
         mask = Image.new("L", day16.size, 255)
         mask.paste(edge, (0, 0))
         mask.paste(edge.transpose(Image.FLIP_LEFT_RIGHT), (day16.width - 160, 0))
-        wide.paste(day16, (left, 0), mask)
+        for attempt in range(TRIES):
+            edited = Image.open(
+                io.BytesIO(
+                    server.edit(
+                        uploaded,
+                        comfy.OUTPAINT,
+                        2 + 10 * attempt,
+                        OUTPAINT_MEGAPIXELS,
+                        WIDE,
+                    )
+                )
+            ).convert("RGB")
+            # The edit moves the scene a little: aligned, the original in the middle lands on its own copy.
+            wide = Image.fromarray(
+                layers.align(np.asarray(edited), np.asarray(canvas))[0]
+            )
+            wide.paste(day16, (left, 0), mask)
+            why = layers.wide_mismatch(wide, day16)
+            print(f"{pid}: wide day painted, {why or 'sides match'}", flush=True)
+            if not why:
+                break
+            if gpu_yield():
+                return None
+        else:
+            shutil.rmtree(pack)
+            (WORK / pid / "wide.rejected").write_text(why + "\n")
+            return WORK / pid
         save_jpg(pack, "day", np.asarray(wide))
-        print(f"{pid}: wide day painted", flush=True)
     day_image = Image.open(pack / "day_4k.jpg").convert("RGB")
     day_image.save(pack / f"{pid}_edit.jpg", quality=95)
     return finish(pack, day_image, server.upload(pack / f"{pid}_edit.jpg"), server)
@@ -266,69 +289,12 @@ def best_edit(
     return best
 
 
-def pack_files(pack: Path) -> list[Path]:
-    """The files the screens read: scene.json, the masks and each variant in both sizes."""
-    return [
-        p
-        for p in pack.iterdir()
-        if p.name in {"scene.json", "sky.png", "depth.png"}
-        or p.stem.split("_")[0] in comfy.PROMPTS.keys() | {"day"}
-    ]
-
-
-def upload(pack: Path, newest_first: list[str]):
-    """Copies the pack into a temp directory on contabo, renames it into place and lists it in index.json.
-
-    index.json "order" lists the packs by Bing's days, newest first: the screens start a new day on order[0]
-    and Next walks the list (tg-intel dash_tv.sky_next).
-    """
-    pid = pack.name
-    tmp = f"{REMOTE}/.{pid}.part"
-    subprocess.run(["ssh", HOST, f"rm -rf {tmp} && mkdir -p {tmp}/wide"], check=True)
-    subprocess.run(
-        ["scp", "-q", *map(str, pack_files(pack)), f"{HOST}:{tmp}/"], check=True
-    )
-    if (pack / "wide" / "scene.json").is_file():
-        wide = pack_files(pack / "wide")
-        subprocess.run(
-            ["scp", "-q", *map(str, wide), f"{HOST}:{tmp}/wide/"], check=True
-        )
-    rev = json.loads((pack / "scene.json").read_text())["rev"]
-    script = (
-        "import json, os, shutil, sys\n"
-        "root, pid, rev, bing = sys.argv[1], sys.argv[2], int(sys.argv[3]), json.loads(sys.argv[4])\n"
-        "shutil.rmtree(f'{root}/{pid}', ignore_errors=True)\n"
-        "os.rename(f'{root}/.{pid}.part', f'{root}/{pid}')\n"
-        "path = f'{root}/index.json'\n"
-        "index = json.load(open(path)) if os.path.exists(path) else {'packs': {}}\n"
-        "index['packs'][pid] = rev\n"
-        "old = [p for p in index.get('order', []) if p not in bing]\n"
-        "index['order'] = [p for p in bing + old if p in index['packs']]\n"
-        "open(path + '.tmp', 'w').write(json.dumps(index))\n"
-        "os.replace(path + '.tmp', path)\n"
-    )
-    subprocess.run(
-        [
-            "ssh",
-            HOST,
-            "python3",
-            "-",
-            REMOTE,
-            pid,
-            str(rev),
-            shlex.quote(json.dumps(newest_first)),
-        ],
-        input=script,
-        text=True,
-        check=True,
-    )
-    print(f"{pid}: published rev {rev}", flush=True)
-
-
-def still(pid: str) -> bool:
-    """Whether the made pack is a still one (finish): no widening for it."""
+def narrow(pid: str) -> bool:
+    """Whether wide screens show the pack's 16:9 set: a still pack (finish), or no widening matched (make_wide)."""
     scene = WORK / pid / "scene.json"
-    return scene.is_file() and json.loads(scene.read_text()).get("still", False)
+    return (WORK / pid / "wide.rejected").is_file() or (
+        scene.is_file() and json.loads(scene.read_text()).get("still", False)
+    )
 
 
 def main():
@@ -344,7 +310,7 @@ def main():
         if args.only
         or not all((WORK / pid / f"{v}.jpg").is_file() for v in VARIANTS)
         or not (WORK / pid / "scene.json").is_file()
-        or not (still(pid) or (WORK / pid / "wide" / "scene.json").is_file())
+        or not (narrow(pid) or (WORK / pid / "wide" / "scene.json").is_file())
     }
     if (
         not todo
@@ -366,9 +332,9 @@ def main():
             pack = make(pid, image, daylight[pid], server)
             if pack is None:
                 return
-            if not still(pid):
-                if make_wide(pid, server) is None:
-                    return
+            if not narrow(pid) and make_wide(pid, server) is None:
+                return
+            if (pack / "wide" / "scene.json").is_file():
                 # scene.json names the wide pack's horizon, and its new rev makes the screens load it.
                 scene = json.loads((pack / "scene.json").read_text())
                 wide = json.loads((pack / "wide" / "scene.json").read_text())
@@ -376,7 +342,7 @@ def main():
                 scene["wide"] = {"horizon": wide["horizon"]}
                 (pack / "scene.json").write_text(json.dumps(scene))
             if not args.no_upload:
-                upload(pack, list(bing))
+                print(f"{pid}: published rev {upload(pack, list(bing))}", flush=True)
 
 
 if __name__ == "__main__":

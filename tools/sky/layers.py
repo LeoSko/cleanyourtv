@@ -1,15 +1,23 @@
 """Masks and alignment for a sky pack (docs/live-sky.md): the sky mask, the depth map, the horizon,
-and the warp of each AI variant onto the original, so a pixel is the same place in every picture."""
+the warp of each AI variant onto the original, so a pixel is the same place in every picture, and
+the check that a widened picture's new sides continue it."""
 
 import cv2
 import numpy as np
 import torch
-from PIL import Image
+from PIL import Image, ImageOps
 from transformers import pipeline
 
 # ADE20K has a "sky" class; the SegFormer B5 checkpoint is open and small enough to share the GPU.
 SEGMENTER = "nvidia/segformer-b5-finetuned-ade-640-640"
 DEPTH = "depth-anything/Depth-Anything-V2-Small-hf"
+# A widened side must continue the picture beside it: the outpaint at times paints a stock mountain lake,
+# hands the blurred bands back, or copies the mirrored band it starts from (FLEET-366). Per side, at 1/8 size:
+# the overlap of its a*b* colours with the picture's edge band, its edge detail against that band's, and its
+# correlation with that band mirrored.
+MIN_COLOUR = 0.85
+MIN_DETAIL = 0.4
+MAX_MIRROR = 0.85
 
 
 def _device():
@@ -89,3 +97,47 @@ def align(variant: np.ndarray, day: np.ndarray) -> tuple[np.ndarray, float]:
     return cv2.warpPerspective(
         variant, full, (width, height), flags=flags, borderMode=cv2.BORDER_REFLECT
     ), float(score)
+
+
+def wide_mismatch(wide: Image.Image, day16: Image.Image) -> str:
+    """Why the widened picture's new sides do not continue the 16:9 picture, or "" when both sides do."""
+    w = wide.convert("RGB").resize((wide.width // 8, wide.height // 8)).convert("LAB")
+    d = (
+        day16.convert("RGB")
+        .resize((day16.width // 8, day16.height // 8))
+        .convert("LAB")
+    )
+    side = (w.width - d.width) // 2
+
+    def colours(lab: np.ndarray) -> np.ndarray:
+        hist = np.histogram2d(
+            lab[..., 1].ravel(), lab[..., 2].ravel(), 16, [[0, 256], [0, 256]]
+        )[0]
+        return hist / hist.sum()
+
+    def detail(lum: np.ndarray) -> float:
+        return np.abs(np.diff(lum, axis=1)).mean() + np.abs(np.diff(lum, axis=0)).mean()
+
+    for name, new, band in (
+        ("left", w.crop((0, 0, side, w.height)), d.crop((0, 0, side, d.height))),
+        (
+            "right",
+            w.crop((w.width - side, 0, w.width, w.height)),
+            d.crop((d.width - side, 0, d.width, d.height)),
+        ),
+    ):
+        a, b = np.asarray(new, float), np.asarray(band, float)
+        colour = float(np.sqrt(colours(a) * colours(b)).sum())
+        sharp = detail(a[..., 0]) / max(detail(b[..., 0]), 1e-6)
+        small = (side // 4, w.height // 4)
+        mirror = float(
+            np.corrcoef(
+                np.asarray(new.getchannel("L").resize(small), float).ravel(),
+                np.asarray(
+                    ImageOps.mirror(band.getchannel("L")).resize(small), float
+                ).ravel(),
+            )[0, 1]
+        )
+        if colour < MIN_COLOUR or sharp < MIN_DETAIL or mirror > MAX_MIRROR:
+            return f"{name} side: colours {colour:.2f}, detail {sharp:.2f}, mirror {mirror:.2f}"
+    return ""
