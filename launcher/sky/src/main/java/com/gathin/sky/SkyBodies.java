@@ -49,6 +49,10 @@ final class SkyBodies {
     private static final double ONE_PX_SCALE = 1920 / 180.0;
     /** How much partial clouds dim the sun: it stays a bright disc, and WeatherLayer thins the clouds over it. */
     private static final float SUN_CLOUD_DIM = 0.3f;
+    /** The sun's core, u: the real disc is 0.27 degrees (2.9 u); its glare makes it look a little larger. */
+    private static final float SUN_CORE = 4;
+    /** The bright haze round the core, u. */
+    private static final float SUN_GLARE = 40;
     private static final int[] PLANET_COLORS = {0xFFFFF4E0, 0xFFFFFFF0, 0xFFFFC09A, 0xFFFFF0D8, 0xFFFFE8B8};
 
     private final StarCatalog catalog;
@@ -60,14 +64,18 @@ final class SkyBodies {
         this.catalog = catalog;
     }
 
-    /** Sun, moon and planets in surface coordinates; the caller masks them by the sky. */
-    void draw(Canvas canvas, SkyModel.Projection p, double jd, double lat, double lon, SkyModel.Effects fx) {
+    /**
+     * Sun, moon and planets in surface coordinates; the caller masks them by the sky. sunClear is the open sky
+     * over the sun in the picture (SunRays.clearAtSun).
+     */
+    void draw(Canvas canvas, SkyModel.Projection p, double jd, double lat, double lon, SkyModel.Effects fx,
+              float sunClear) {
         if (fx.overcast) return;
         float through = 1 - fx.clouds * 0.7f;
         Ephemeris.Equatorial sunEq = Ephemeris.sun(jd);
         Ephemeris.Horizontal sun = Ephemeris.horizontal(sunEq, jd, lat, lon);
         float u = (float) (p.scale / ONE_PX_SCALE);
-        if (sun.alt > -1) drawSun(canvas, p, sun, u, 1 - fx.clouds * SUN_CLOUD_DIM);
+        if (sun.alt > -1) drawSun(canvas, p, sun, u, 1 - fx.clouds * SUN_CLOUD_DIM, sunClear);
         drawMoon(canvas, p, sunEq, sun.alt, jd, lat, lon, u, through);
         double limit = SkyModel.limitingMagnitude(sun.alt);
         Planets.Position[] planets = Planets.at(jd);
@@ -81,19 +89,35 @@ final class SkyBodies {
         }
     }
 
-    private void drawSun(Canvas canvas, SkyModel.Projection p, Ephemeris.Horizontal sun, float u, float through) {
+    /** Behind a thick cloud (clear near 0) the core and the glare fade out; a soft brightening stays. */
+    private void drawSun(Canvas canvas, SkyModel.Projection p, Ephemeris.Horizontal sun, float u, float through,
+                         float clear) {
         float x = p.x(sun.az);
         float y = p.y(sun.alt);
         float glow = 160 * u;
         if (x < -glow || x > p.width + glow || y > p.height + glow) return;
+        float seen = through * Math.max(0, Math.min(1, (clear - 0.3f) / 0.5f));
+        float lit = through * (0.4f + 0.6f * seen);
         // Warmer and redder as it nears the horizon.
         int color = SkyModel.lerpColor(0xFFFF8A3C, 0xFFFFF2C8, (float) Math.max(0, Math.min(1, sun.alt / 12)));
-        paint.setShader(new RadialGradient(x, y, glow, new int[]{SkyModel.withAlpha(color, 0.9f * through),
-                SkyModel.withAlpha(color, 0.35f * through), color & 0x00FFFFFF}, new float[]{0, 0.2f, 1}, Shader.TileMode.CLAMP));
-        canvas.drawCircle(x, y, glow, paint);
+        radial(canvas, x, y, glow, color, new float[]{0, 0.9f * lit, 0.2f, 0.35f * lit, 1, 0});
+        if (seen <= 0) return;
+        int white = SkyModel.lerpColor(color, 0xFFFFFFFF, 0.8f);
+        radial(canvas, x, y, SUN_GLARE * u, white, new float[]{0, 0.85f * seen, 0.15f, 0.45f * seen, 1, 0});
+        radial(canvas, x, y, SUN_CORE * 1.6f * u, white, new float[]{0, seen, 0.6f, seen, 1, 0});
         paint.setShader(null);
-        paint.setColor(SkyModel.withAlpha(SkyModel.lerpColor(color, 0xFFFFFFFF, 0.6f), through));
-        canvas.drawCircle(x, y, 16 * u, paint);
+    }
+
+    /** A disc of color fading out from x, y; stops holds pairs of position (0 to 1) and alpha. */
+    private void radial(Canvas canvas, float x, float y, float r, int color, float[] stops) {
+        int[] colors = new int[stops.length / 2];
+        float[] positions = new float[stops.length / 2];
+        for (int i = 0; i < colors.length; i++) {
+            positions[i] = stops[2 * i];
+            colors[i] = SkyModel.withAlpha(color, stops[2 * i + 1]);
+        }
+        paint.setShader(new RadialGradient(x, y, r, colors, positions, Shader.TileMode.CLAMP));
+        canvas.drawCircle(x, y, r, paint);
     }
 
     private void drawMoon(Canvas canvas, SkyModel.Projection p, Ephemeris.Equatorial sunEq, double sunAlt,

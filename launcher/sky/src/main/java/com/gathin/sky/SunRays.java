@@ -193,6 +193,30 @@ final class SunRays {
         return Math.max(0, Math.min(1, v));
     }
 
+    /** The share of open sky over the sun's disc in the picture, 0 to 1 (clearAt). */
+    float clearAtSun() {
+        return clearAt(open, rx, ry);
+    }
+
+    /**
+     * The mean of open over the 5 x 5 grid pixels round rx, ry: a thick cloud or the land over the sun's disc
+     * hides it. 1 with the sun off the grid.
+     */
+    static float clearAt(float[] open, float rx, float ry) {
+        float sum = 0;
+        int n = 0;
+        for (int dy = -2; dy <= 2; dy++) {
+            for (int dx = -2; dx <= 2; dx++) {
+                int x = (int) Math.floor(rx) + dx;
+                int y = (int) Math.floor(ry) + dy;
+                if (x < 0 || y < 0 || x >= W || y >= H) continue;
+                sum += open[y * W + x];
+                n++;
+            }
+        }
+        return n > 0 ? sum / n : 1;
+    }
+
     /**
      * Each pixel walks to the sun. The open sky round the sun gives light, so each gap between clouds sends a
      * shaft outward; land and clouds take light on the way. The result is the light that reaches the pixel

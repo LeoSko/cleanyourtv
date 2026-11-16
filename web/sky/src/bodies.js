@@ -42,16 +42,28 @@ function disc(ctx, x, y, r, style) {
 
 // How much partial clouds dim the sun: it stays a bright disc, and weather.js thins the clouds over it.
 const SUN_CLOUD_DIM = 0.3;
+// The sun's core, u: the real disc is 0.27 degrees (2.9 u); the glare of a bright light makes it look a
+// little larger. GLARE is the bright haze round it.
+const SUN_CORE = 4;
+const SUN_GLARE = 40;
 
-function drawSun(ctx, p, sun, through) {
+// clear is the open sky over the sun in the picture (SunRays.clearAtSun), 0 to 1. Behind a thick cloud the
+// core and the glare fade out, and only a soft brightening of the cloud shows where the sun is.
+function drawSun(ctx, p, sun, through, clear) {
   const u = unit(p);
   const x = p.x(sun.az), y = p.y(sun.alt);
   const glow = 160 * u;
   if (x < -glow || x > p.width + glow || y > p.height + glow) return;
+  const seen = through * Math.max(0, Math.min(1, (clear - 0.3) / 0.5));
+  const lit = through * (0.4 + 0.6 * seen);
   // Warmer and redder as it nears the horizon.
   const color = SkyModel.lerpColor(0xff8a3c, 0xfff2c8, Math.max(0, Math.min(1, sun.alt / 12)));
-  disc(ctx, x, y, glow, radial(ctx, x, y, glow, color, [[0, 0.9 * through], [0.2, 0.35 * through], [1, 0]]));
-  disc(ctx, x, y, 16 * u, SkyModel.rgba(SkyModel.lerpColor(color, 0xffffff, 0.6), through));
+  disc(ctx, x, y, glow, radial(ctx, x, y, glow, color, [[0, 0.9 * lit], [0.2, 0.35 * lit], [1, 0]]));
+  if (seen <= 0) return;
+  const white = SkyModel.lerpColor(color, 0xffffff, 0.8);
+  const glare = SUN_GLARE * u, core = SUN_CORE * u;
+  disc(ctx, x, y, glare, radial(ctx, x, y, glare, white, [[0, 0.85 * seen], [0.15, 0.45 * seen], [1, 0]]));
+  disc(ctx, x, y, core * 1.6, radial(ctx, x, y, core * 1.6, white, [[0, seen], [0.6, seen], [1, 0]]));
 }
 
 // The lit part of a disc with the bright limb toward +x; the terminator is a half ellipse whose width runs
@@ -87,13 +99,14 @@ function drawMoon(ctx, p, sky) {
 }
 
 // Sun, moon and planets in surface coordinates; place is {jd, lat, lon}. The caller masks by the sky.
-export function draw(ctx, p, place, fx) {
+// sunClear: the open sky over the sun in the picture (SunRays.clearAtSun).
+export function draw(ctx, p, place, fx, sunClear) {
   if (fx.overcast) return;
   const { jd, lat, lon } = place;
   const through = 1 - fx.clouds * 0.7;
   const sunEq = Ephemeris.sun(jd);
   const sun = Ephemeris.horizontal(sunEq, jd, lat, lon);
-  if (sun.alt > -1) drawSun(ctx, p, sun, 1 - fx.clouds * SUN_CLOUD_DIM);
+  if (sun.alt > -1) drawSun(ctx, p, sun, 1 - fx.clouds * SUN_CLOUD_DIM, sunClear);
   drawMoon(ctx, p, { place, sunEq, sunAlt: sun.alt, through });
   const limit = SkyModel.limitingMagnitude(sun.alt);
   Planets.at(jd).forEach((planet, i) => {

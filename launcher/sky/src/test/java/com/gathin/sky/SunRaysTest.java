@@ -38,4 +38,18 @@ public class SunRaysTest {
         assertTrue("behind the cloud it is dark: " + shadow, shadow < 0.3f);
         assertTrue("open sky on the other side is lit: " + clear, clear > 0.9f);
     }
+
+    @Test
+    public void aThickCloudOverTheSunHidesItsDisc() {
+        float[] open = new float[SunRays.W * SunRays.H];
+        java.util.Arrays.fill(open, 1);
+        for (int y = 50; y < 80; y++) {
+            for (int x = 100; x < 140; x++) open[y * SunRays.W + x] = 0;
+        }
+        assertEquals("sun inside the cloud", 0, SunRays.clearAt(open, 120, 65), 0.01f);
+        assertEquals("sun in clear sky", 1, SunRays.clearAt(open, 200, 30), 0.01f);
+        float edge = SunRays.clearAt(open, 100, 65);
+        assertTrue("sun on the cloud's edge is half hidden: " + edge, edge > 0.2f && edge < 0.6f);
+        assertEquals("sun off the grid", 1, SunRays.clearAt(open, -50, -50), 0.01f);
+    }
 }

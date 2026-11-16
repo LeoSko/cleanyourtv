@@ -105,7 +105,7 @@ export class SkyFrame {
     o.clearRect(0, 0, w, h);
     o.setTransform(w / this.width, 0, 0, h / this.height, 0, 0);
     this.drawGlow(o, light.sun, light.glow);
-    SkyBodies.draw(o, this.projection, place, fx);
+    SkyBodies.draw(o, this.projection, place, fx, SunRays.clearAtSun(light.shine));
     o.globalCompositeOperation = 'destination-in';
     this.sky.draw(o, this.width, this.height);
     o.globalCompositeOperation = 'source-over';
@@ -134,7 +134,7 @@ export class SkyFrame {
     const x = this.projection.x(sun.az), y = this.projection.y(sun.alt);
     const disc = x >= 0 && x < this.width && y >= 0 && this.sky.at(x, y, this.width, this.height) > 0.5;
     const shine = SunRays.build(canvas, this, sun, fx, disc);
-    this.drawBodies(ctx, place, { sun, glow }, fx);
+    this.drawBodies(ctx, place, { sun, glow, shine }, fx);
     const stars = SkyBodies.stars(this.projection, place, sun.alt, fx, this.sky);
     this.back = 1 - this.back;
     return { canvas, stars, sun, glow, blend, shine };

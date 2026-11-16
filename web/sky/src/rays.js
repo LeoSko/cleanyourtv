@@ -141,6 +141,22 @@ export function occlude(shine, cover) {
 
 export const GRID = { W, H };
 
+// The share of open sky over the sun's disc in the picture, 0 to 1: a thick cloud or the land hides the
+// disc. 1 with no shine (sun down, overcast) or with the sun off the grid.
+export function clearAtSun(shine) {
+  if (!shine) return 1;
+  let sum = 0, n = 0;
+  for (let dy = -2; dy <= 2; dy++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      const x = Math.floor(shine.rx) + dx, y = Math.floor(shine.ry) + dy;
+      if (x < 0 || y < 0 || x >= W || y >= H) continue;
+      sum += shine.open[y * W + x];
+      n++;
+    }
+  }
+  return n ? sum / n : 1;
+}
+
 // One frame of the shine at now (milliseconds).
 export function draw(ctx, shine, now) {
   const t = now / 1000;

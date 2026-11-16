@@ -121,7 +121,7 @@ final class SkyFrame {
         Canvas layer = new Canvas(overlay);
         layer.scale(overlay.getWidth() / (float) width, overlay.getHeight() / (float) height);
         drawGlow(layer);
-        bodies.draw(layer, projection, jd, lat, lon, fx);
+        bodies.draw(layer, projection, jd, lat, lon, fx, rays == null ? 1 : rays.clearAtSun());
         sky.keep(layer, full);
         frame.drawBitmap(overlay, null, full, filter);
     }
