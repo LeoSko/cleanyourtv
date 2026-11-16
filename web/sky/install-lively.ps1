@@ -25,14 +25,15 @@ New-Item -ItemType Directory -Force -Path $dir | Out-Null
 "<!doctype html><meta charset=utf-8><script>location.replace('$url')</script>" |
     Set-Content -Encoding UTF8 (Join-Path $dir 'index.html')
 
-# Spanned, Lively pauses per display only when every screen is covered: DisplayPauseSettings 1 pauses the sky
-# when a full-screen or maximized app covers either screen.
+# DisplayPauseSettings 0 (per display): spanned, the sky pauses only when every screen is covered. With 1 a
+# maximized window on either screen pauses it, and a pause before the first frame leaves the desktop black
+# (Lively suspends the page's GPU process; FLEET-332).
 $settings = Join-Path $env:LOCALAPPDATA 'Lively Wallpaper\Settings.json'
-if ((Test-Path $settings) -and (Get-Content -Raw $settings) -match '"RemoteDesktopPause": 0|"DisplayPauseSettings": 0') {
+if ((Test-Path $settings) -and (Get-Content -Raw $settings) -match '"RemoteDesktopPause": 0|"DisplayPauseSettings": 1') {
     Get-Process Lively -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Seconds 2
     (Get-Content -Raw $settings) -replace '"RemoteDesktopPause": 0', '"RemoteDesktopPause": 1' `
-        -replace '"DisplayPauseSettings": 0', '"DisplayPauseSettings": 1' | Set-Content -Encoding UTF8 $settings
+        -replace '"DisplayPauseSettings": 1', '"DisplayPauseSettings": 0' | Set-Content -Encoding UTF8 $settings
 }
 # Lively drops the wallpaper when it is set while the lock screen is up ("WorkerW handle not found"), so
 # the set script tries again until Lively's layout lists the sky.
