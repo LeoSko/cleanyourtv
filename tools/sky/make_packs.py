@@ -330,11 +330,9 @@ def main():
         # A run killed inside its batch never stopped ComfyUI: the next idle run does.
         comfy.stop()
         return
-    if (
-        subprocess.run(
-            [GPU, "acquire", *LEASE, "--wait", str(GPU_WAIT_S)], check=False
-        ).returncode
-    ):
+    if subprocess.run(
+        [GPU, "acquire", *LEASE, "--wait", str(GPU_WAIT_S)], check=False
+    ).returncode:
         return
     # The vision model runs before ComfyUI starts: both do not fit in VRAM at once.
     images = {pid: source_image(pid, url) for pid, url in todo.items()}

@@ -82,8 +82,10 @@ def stop():
             str(SYSTEM32 / "WindowsPowerShell/v1.0/powershell.exe"),
             "-NoProfile",
             "-Command",
-            f"Get-NetTCPConnection -LocalPort {PORT} -State Listen"
-            " | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }",
+            (
+                f"Get-NetTCPConnection -LocalPort {PORT} -State Listen"
+                " | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }"
+            ),
         ],
         capture_output=True,
         check=False,
