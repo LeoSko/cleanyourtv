@@ -88,9 +88,9 @@ Register-ScheduledTask -TaskName 'LiveSkyLockScreen' -Force -Trigger $quarter `
     -Action (Hidden $lock "-Url `"$url`"") -Principal $principal -Settings $taskSettings | Out-Null
 Start-ScheduledTask -TaskName 'LiveSkyLockScreen'
 
-# A sky that Lively left suspended is set again (heal.ps1, every 5 minutes).
-$five = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
-Register-ScheduledTask -TaskName 'LiveSkyHeal' -Force -Trigger $five `
+# A sky that Lively left suspended is set again (heal.ps1, every 2 minutes).
+$two = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 2)
+Register-ScheduledTask -TaskName 'LiveSkyHeal' -Force -Trigger $two `
     -Action (Hidden $heal) -Principal $principal -Settings $taskSettings | Out-Null
 
 # The screensaver: Lively's own .scr shows the moving sky while the PC idles. The timeout and the password
