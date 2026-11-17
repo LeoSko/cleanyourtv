@@ -28,8 +28,9 @@ public class SkyModelTest {
     @Test
     public void nightDarkensThePicture() {
         assertEquals(0, SkyModel.dim(SkyModel.CALM, 10), 1e-6);
-        assertEquals(0, SkyModel.dim(SkyModel.CALM, -6), 1e-6);
-        assertEquals(SkyModel.NIGHT_DIM / 2, SkyModel.dim(SkyModel.CALM, -12), 1e-6);
+        assertEquals(0, SkyModel.dim(SkyModel.CALM, 0), 1e-6);
+        assertEquals(SkyModel.NIGHT_DIM / 2, SkyModel.dim(SkyModel.CALM, -4.5), 1e-6);
+        assertEquals(SkyModel.NIGHT_DIM, SkyModel.dim(SkyModel.CALM, -18), 1e-6);
         assertEquals(SkyModel.NIGHT_DIM, SkyModel.dim(SkyModel.CALM, -40), 1e-6);
         SkyModel.Effects overcast = new SkyModel.Effects(1, true, 0, 0, 0, false, 0);
         assertEquals(0.3f, SkyModel.dim(overcast, 20), 1e-6);

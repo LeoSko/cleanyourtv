@@ -27,12 +27,14 @@ export function blend(sunAlt, morning) {
 }
 
 // Full night darkens the picture by this share: a night photo is brighter than the eye's night.
-export const NIGHT_DIM = 0.45;
+export const NIGHT_DIM = 0.7;
 
-// The black veil over the picture, 0 to 1: an overcast sky dulls it, night darkens it from -6 to -18 degrees.
+// The black veil over the picture, 0 to 1: an overcast sky dulls it, and the dark darkens it from sunset (0
+// degrees) to astronomical night (-18). The light outside falls fastest just after sunset, so the veil
+// follows the square root: at -4.5 degrees it is already half of the night's.
 export function dim(fx, sunAlt) {
   const weather = fx.overcast ? 0.3 : 0;
-  const night = NIGHT_DIM * Math.max(0, Math.min(1, (-6 - sunAlt) / 12));
+  const night = NIGHT_DIM * Math.sqrt(Math.max(0, Math.min(1, -sunAlt / 18)));
   return 1 - (1 - weather) * (1 - night);
 }
 

@@ -43,6 +43,9 @@ the same place in every file. The variants show no sun disc, no moon and no star
 | -6 to -12 | `blue` to `night` |
 | under -12 | `night` |
 
+From sunset on a black veil darkens the picture: `0.7 * sqrt(-h / 18)` (0 at `h` = 0, 0.35 at -4.5, 0.7 from
+-18), because the light outside falls fastest just after sunset and a night photo is brighter than the eye's night.
+
 ## Sky bodies
 
 Each screen has a facing azimuth: the compass direction the viewer looks (`sky_facing`). The projector is
