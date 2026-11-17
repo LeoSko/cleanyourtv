@@ -5,7 +5,8 @@
 # pause it under Remote Desktop.
 # Lively's library takes a local web wallpaper only, so a stub page there opens the hosted one, which
 # reads the sky packs with this PC's own read-only token.
-# The lock screen gets a still of the sky every 15 minutes (lockscreen.ps1, which must sit next to this file),
+# The lock screen gets a still of the sky every 15 minutes (lockscreen.ps1), a sky that Lively left paused is
+# set again (heal.ps1; both must sit next to this file),
 # and the screensaver is Lively's, so the idle screen shows the moving sky.
 #   powershell -ExecutionPolicy Bypass -File install-lively.ps1 -Token <token> -Facing 270
 param(
@@ -25,15 +26,21 @@ New-Item -ItemType Directory -Force -Path $dir | Out-Null
 "<!doctype html><meta charset=utf-8><script>location.replace('$url')</script>" |
     Set-Content -Encoding UTF8 (Join-Path $dir 'index.html')
 
-# DisplayPauseSettings 0 (per display): spanned, the sky pauses only when every screen is covered. With 1 a
-# maximized window on either screen pauses it, and a pause before the first frame leaves the desktop black
-# (Lively suspends the page's GPU process; FLEET-332).
+# Lively pauses a wallpaper by suspending its GPU process, and after some pauses it never resumes it: the
+# page runs, but the desktop stays black or shows the Windows picture (FLEET-332, FLEET-379). So no pause
+# rule is on: AppFullscreenPause 1 keeps the sky running behind maximized windows, RemoteDesktopPause 1
+# under Remote Desktop; DisplayPauseSettings 0 is per display, for a Lively that pauses after all.
 $settings = Join-Path $env:LOCALAPPDATA 'Lively Wallpaper\Settings.json'
-if ((Test-Path $settings) -and (Get-Content -Raw $settings) -match '"RemoteDesktopPause": 0|"DisplayPauseSettings": 1') {
-    Get-Process Lively -ErrorAction SilentlyContinue | Stop-Process -Force
-    Start-Sleep -Seconds 2
-    (Get-Content -Raw $settings) -replace '"RemoteDesktopPause": 0', '"RemoteDesktopPause": 1' `
-        -replace '"DisplayPauseSettings": 1', '"DisplayPauseSettings": 0' | Set-Content -Encoding UTF8 $settings
+$rules = @{ AppFullscreenPause = 1; RemoteDesktopPause = 1; DisplayPauseSettings = 0 }
+if (Test-Path $settings) {
+    $text = Get-Content -Raw $settings
+    $fixed = $text
+    foreach ($rule in $rules.Keys) { $fixed = $fixed -replace "`"$rule`": \d+", "`"$rule`": $($rules[$rule])" }
+    if ($fixed -ne $text) {
+        Get-Process Lively -ErrorAction SilentlyContinue | Stop-Process -Force
+        Start-Sleep -Seconds 2
+        $fixed | Set-Content -Encoding UTF8 $settings
+    }
 }
 # Lively drops the wallpaper when it is set while the lock screen is up ("WorkerW handle not found"), so
 # the set script tries again until Lively's layout lists the sky.
@@ -74,11 +81,17 @@ Register-ScheduledTask -TaskName 'LiveSkyWallpaper' -Force -Trigger (@($logon) +
 
 # The lock screen: a still of the sky every 15 minutes (lockscreen.ps1).
 $lock = Join-Path $dir 'lockscreen.ps1'
-Copy-Item (Join-Path $PSScriptRoot 'lockscreen.ps1') $lock -Force
+$heal = Join-Path $dir 'heal.ps1'
+Copy-Item (Join-Path $PSScriptRoot 'lockscreen.ps1'), (Join-Path $PSScriptRoot 'heal.ps1') $dir -Force
 $quarter = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 15)
 Register-ScheduledTask -TaskName 'LiveSkyLockScreen' -Force -Trigger $quarter `
     -Action (Hidden $lock "-Url `"$url`"") -Principal $principal -Settings $taskSettings | Out-Null
 Start-ScheduledTask -TaskName 'LiveSkyLockScreen'
+
+# A sky that Lively left suspended is set again (heal.ps1, every 5 minutes).
+$five = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
+Register-ScheduledTask -TaskName 'LiveSkyHeal' -Force -Trigger $five `
+    -Action (Hidden $heal) -Principal $principal -Settings $taskSettings | Out-Null
 
 # The screensaver: Lively's own .scr shows the moving sky while the PC idles. The timeout and the password
 # on wake stay as Windows (or the employer's policy) has them. Windows runs a .scr path with no spaces only.
