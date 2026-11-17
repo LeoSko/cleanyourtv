@@ -326,9 +326,12 @@ def main():
         or not (WORK / pid / "scene.json").is_file()
         or not (narrow(pid) or (WORK / pid / "wide" / "scene.json").is_file())
     }
+    if not todo:
+        # A run killed inside its batch never stopped ComfyUI: the next idle run does.
+        comfy.stop()
+        return
     if (
-        not todo
-        or subprocess.run(
+        subprocess.run(
             [GPU, "acquire", *LEASE, "--wait", str(GPU_WAIT_S)], check=False
         ).returncode
     ):

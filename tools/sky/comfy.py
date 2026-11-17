@@ -1,6 +1,6 @@
 """Time-of-day edits of one picture with P-H3-Image on the home PC's ComfyUI (docs/live-sky.md).
 
-ComfyUI runs on Windows (E:\\git\\ComfyUI_windows_portable); this module starts it for a batch, sends one
+ComfyUI runs on Windows (E:\\git\\ComfyUI_windows_portable); this module starts it for a batch (or adopts one already up), sends one
 graph per edit over its HTTP API and stops it again, so its VRAM is free for games between runs.
 """
 
@@ -74,10 +74,25 @@ def host() -> str:
     )
 
 
+def stop():
+    """Stops ComfyUI on PORT, whoever started it: a run killed before its exit leaves it holding 25+ GB."""
+    # cmd.exe's child keeps running when cmd dies: stop the server by its port.
+    subprocess.run(
+        [
+            str(SYSTEM32 / "WindowsPowerShell/v1.0/powershell.exe"),
+            "-NoProfile",
+            "-Command",
+            f"Get-NetTCPConnection -LocalPort {PORT} -State Listen"
+            " | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }",
+        ],
+        capture_output=True,
+        check=False,
+    )
+
+
 class Comfy:
     def __init__(self):
         self.base = f"http://{host()}:{PORT}"
-        self.proc = None
 
     def __enter__(self):
         if not self._up():
@@ -85,7 +100,7 @@ class Comfy:
                 f"set PYTHONUTF8=1&& cd /d {self._win(PORTABLE)} && python_embeded\\python.exe -s ComfyUI\\main.py"
                 f" --listen 0.0.0.0 --port {PORT} --disable-auto-launch"
             )
-            self.proc = subprocess.Popen(
+            subprocess.Popen(
                 [str(SYSTEM32 / "cmd.exe"), "/c", cmd],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -98,22 +113,7 @@ class Comfy:
         return self
 
     def __exit__(self, *_exc):
-        if self.proc is not None:
-            # cmd.exe's child keeps running when cmd dies: stop the server by its port.
-            stop = (
-                f"Get-NetTCPConnection -LocalPort {PORT} -State Listen"
-                " | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }"
-            )
-            subprocess.run(
-                [
-                    str(SYSTEM32 / "WindowsPowerShell/v1.0/powershell.exe"),
-                    "-NoProfile",
-                    "-Command",
-                    stop,
-                ],
-                capture_output=True,
-                check=False,
-            )
+        stop()
 
     @staticmethod
     def _win(path: Path) -> str:
