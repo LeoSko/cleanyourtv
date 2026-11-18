@@ -346,7 +346,12 @@ def main():
     ap.add_argument("--no-upload", action="store_true")
     args = ap.parse_args()
     bing = pictures()
-    todo = {pid: url for pid, url in bing.items() if args.only in (None, pid)}
+    # Packs older than Bing's 8 days stay in index.json and on the screens: they need a wide set too. Their
+    # source.jpg is in WORK already, so they need no URL.
+    published = {p.name: "" for p in WORK.iterdir() if (p / "scene.json").is_file()}
+    todo = {
+        pid: url for pid, url in (published | bing).items() if args.only in (None, pid)
+    }
     todo = {
         pid: url
         for pid, url in todo.items()
