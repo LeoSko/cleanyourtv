@@ -332,7 +332,9 @@ def band_wide(pid: str, server: comfy.Comfy) -> Path | None:
             return None
         picture = Image.open(WORK / pid / f"{name}_4k.jpg")
         cut = (picture.height - picture.width * WIDE[1] // WIDE[0]) // 2
-        picture.crop((0, cut, picture.width, picture.height - cut)).save(band, quality=95)
+        picture.crop((0, cut, picture.width, picture.height - cut)).save(
+            band, quality=95
+        )
         wide = Image.open(io.BytesIO(server.upscale(server.upload(band), WIDE)))
         save_jpg(pack, name, np.asarray(wide.convert("RGB")))
     return finish(pack, Image.open(pack / "day_4k.jpg").convert("RGB"), "", server)

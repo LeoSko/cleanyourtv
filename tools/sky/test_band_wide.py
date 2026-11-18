@@ -44,14 +44,20 @@ def test_a_pack_with_no_widening_gets_the_upscaled_band(tmp_path, monkeypatch):
     for i, name in enumerate(make_packs.VARIANTS):
         # Rows mark where they came from: the band is rows 54-161 of 216.
         rows = np.repeat(np.arange(216, dtype=np.uint8)[:, None], 384, 1) + i
-        Image.fromarray(np.dstack([rows] * 3)).save(pack / f"{name}_4k.jpg", quality=100)
+        Image.fromarray(np.dstack([rows] * 3)).save(
+            pack / f"{name}_4k.jpg", quality=100
+        )
     server = Upscaler()
 
     assert make_packs.band_wide("Owls", server) == pack / "wide"
 
     assert server.sizes == [((384, 108), (768, 216))] * len(make_packs.VARIANTS)
     for i, name in enumerate(make_packs.VARIANTS):
-        wide = np.asarray(Image.open(pack / "wide" / f"{name}_4k.jpg").convert("L"), float)
+        wide = np.asarray(
+            Image.open(pack / "wide" / f"{name}_4k.jpg").convert("L"), float
+        )
         assert wide.shape == (216, 768)
-        assert abs(wide[0].mean() - (54 + i)) < 3 and abs(wide[-1].mean() - (161 + i)) < 3
+        assert (
+            abs(wide[0].mean() - (54 + i)) < 3 and abs(wide[-1].mean() - (161 + i)) < 3
+        )
     assert json.loads((pack / "wide" / "scene.json").read_text())["id"] == "wide"
