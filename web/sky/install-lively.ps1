@@ -59,7 +59,11 @@ for (`$i = 0; `$i -lt 30; `$i++) {
         Start-Process '$lively'
         Start-Sleep -Seconds 8
     }
-    & '$lively' app --layout span
+    # A layout change closes the players too: two closes at once make the toast more likely.
+    if ((Get-Content -Raw '$settings' -ErrorAction SilentlyContinue) -notmatch '"WallpaperArrangement": 1') {
+        & '$lively' app --layout span
+        Start-Sleep -Seconds 3
+    }
     & '$lively' setwp --file '$dir'
     Start-Sleep -Seconds 5
     if ((Get-Content -Raw `$layout -ErrorAction SilentlyContinue) -match 'live-sky') { break }
