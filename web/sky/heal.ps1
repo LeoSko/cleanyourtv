@@ -2,7 +2,7 @@
 # and sometimes it never resumes it: the page still runs and polls, but nothing reaches the screen, so the
 # desktop shows black or the Windows picture (FLEET-379). install-lively.ps1 turns off every pause rule, so
 # while the session is unlocked a suspended GPU process is always this fault. Two such checks in a row
-# (install-lively.ps1 runs this every 2 minutes) set the wallpaper again with set.ps1.
+# (install-lively.ps1 runs this every 2 minutes) set the wallpaper again with set.ps1 -Force.
 # It also ends the GPU processes that Lively leaves behind when it replaces a player.
 $ErrorActionPreference = 'Stop'
 $flag = Join-Path $env:TEMP 'live-sky-suspended'
@@ -27,5 +27,5 @@ if (-not $stuck) {
     New-Item -ItemType File $flag | Out-Null
 } else {
     Remove-Item $flag
-    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'set.ps1')
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'set.ps1') -Force
 }

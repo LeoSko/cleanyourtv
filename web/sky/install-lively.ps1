@@ -44,9 +44,16 @@ if (Test-Path $settings) {
 }
 # Lively drops the wallpaper when it is set while the lock screen is up ("WorkerW handle not found"), so
 # the set script tries again until Lively's layout lists the sky.
+# Each setwp closes the running player first, and that close sometimes throws in Lively ("Collection was
+# modified", a toast on the desktop). So an unlock does not set a sky that still runs. heal.ps1 passes
+# -Force, because its player runs but draws nothing.
 $set = Join-Path $dir 'set.ps1'
 @"
 `$layout = Join-Path `$env:LOCALAPPDATA 'Lively Wallpaper\WallpaperLayout.json'
+`$player = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" |
+    Where-Object { `$_.CommandLine -match 'webview-exe-name=Lively' }
+if (`$args -notcontains '-Force' -and `$player -and
+    (Get-Content -Raw `$layout -ErrorAction SilentlyContinue) -match 'live-sky') { exit }
 for (`$i = 0; `$i -lt 30; `$i++) {
     if (-not (Get-Process Lively -ErrorAction SilentlyContinue)) {
         Start-Process '$lively'
