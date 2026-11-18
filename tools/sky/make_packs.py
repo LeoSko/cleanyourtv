@@ -179,7 +179,7 @@ def make_wide(pid: str, server: comfy.Comfy) -> Path | None:
     """Builds WORK/<pid>/wide, the pack at WIDE: the day picture widened by an AI edit, its centre the 16:9
     day picture itself, then the same variants and masks. None when a game or a better job takes the GPU.
     A widening whose sides do not continue the picture (layers.wide_mismatch) is painted again with a new seed.
-    After TRIES the pack has no wide set for now, and wide screens show its 16:9 set; the next run tries new
+    After TRIES it gives up for this run, and band_wide makes the wide set from the 16:9 set; --only tries new
     seeds (WORK/<pid>/wide.tries), and after WIDE_TRIES it stops (WORK/<pid>/wide.rejected)."""
     pack = WORK / pid / "wide"
     day16 = Image.open(WORK / pid / "day_4k.jpg").convert("RGB")
@@ -265,7 +265,9 @@ def finish(
         if gpu_yield():
             print(f"{pack}: {name} waits for the next run", flush=True)
             return None
-        aligned, score = best_edit(server, uploaded, prompt, seed, day)
+        # A wide picture is twice the edit's size: Real-ESRGAN, not the alignment's Lanczos, fills it.
+        size = day_image.size if day_image.width > FULL[0] else None
+        aligned, score = best_edit(server, uploaded, prompt, seed, day, size)
         print(f"{pack}: {name} aligned, ECC {score:.3f}", flush=True)
         save_jpg(pack, name, aligned)
     Image.fromarray(sky).save(pack / "sky.png")
@@ -287,6 +289,7 @@ def best_edit(
     prompt: str,
     seed: int,
     day: np.ndarray,
+    size: tuple[int, int] | None = None,
 ):
     """The edit that keeps the framing best: up to TRIES seeds, stopping at the first with ECC >= MIN_ECC."""
     best = None
@@ -294,7 +297,9 @@ def best_edit(
         edited = np.asarray(
             Image.open(
                 io.BytesIO(
-                    server.edit(uploaded, prompt, seed + 10 * attempt, EDIT_MEGAPIXELS)
+                    server.edit(
+                        uploaded, prompt, seed + 10 * attempt, EDIT_MEGAPIXELS, size
+                    )
                 )
             ).convert("RGB")
         )
@@ -307,8 +312,30 @@ def best_edit(
 
 
 def narrow(pid: str) -> bool:
-    """Whether wide screens show the pack's 16:9 set for good: no widening matched in WIDE_TRIES seeds."""
+    """Whether the pack's wide set is the band of its 16:9 set for good: no widening matched in WIDE_TRIES seeds."""
     return (WORK / pid / "wide.rejected").is_file()
+
+
+def band_wide(pid: str, server: comfy.Comfy) -> Path | None:
+    """WORK/<pid>/wide when no widening matched: the centre 32:9 band of each 16:9 picture, AI-upscaled 2x.
+
+    Wide screens lose the top and bottom quarter of the picture, as they did before, but the page no longer
+    stretches that band 2x itself (FLEET-392). None when the GPU must yield.
+    """
+    pack = WORK / pid / "wide"
+    pack.mkdir(exist_ok=True)
+    band = pack / f"{pid}_band.jpg"
+    for name in VARIANTS:
+        if (pack / f"{name}.jpg").is_file():
+            continue
+        if gpu_yield():
+            return None
+        picture = Image.open(WORK / pid / f"{name}_4k.jpg")
+        cut = (picture.height - picture.width * WIDE[1] // WIDE[0]) // 2
+        picture.crop((0, cut, picture.width, picture.height - cut)).save(band, quality=95)
+        wide = Image.open(io.BytesIO(server.upscale(server.upload(band), WIDE)))
+        save_jpg(pack, name, np.asarray(wide.convert("RGB")))
+    return finish(pack, Image.open(pack / "day_4k.jpg").convert("RGB"), "", server)
 
 
 def main():
@@ -324,7 +351,7 @@ def main():
         if args.only
         or not all((WORK / pid / f"{v}.jpg").is_file() for v in VARIANTS)
         or not (WORK / pid / "scene.json").is_file()
-        or not (narrow(pid) or (WORK / pid / "wide" / "scene.json").is_file())
+        or not (WORK / pid / "wide" / "scene.json").is_file()
     }
     if not todo:
         # A run killed inside its batch never stopped ComfyUI: the next idle run does.
@@ -347,10 +374,12 @@ def main():
             pack = make(pid, image, daylight[pid], server)
             if pack is None:
                 return
-            if narrow(pid):
-                # A wide set from an earlier run would still go up with the pack.
-                shutil.rmtree(pack / "wide", ignore_errors=True)
-            elif make_wide(pid, server) is None:
+            if not narrow(pid) and make_wide(pid, server) is None:
+                return
+            if (
+                not (pack / "wide" / "scene.json").is_file()
+                and band_wide(pid, server) is None
+            ):
                 return
             if (pack / "wide" / "scene.json").is_file():
                 # scene.json names the wide pack's horizon, and its new rev makes the screens load it.

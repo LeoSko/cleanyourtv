@@ -166,15 +166,25 @@ class Comfy:
         size: tuple[int, int] | None = None,
     ) -> bytes:
         """Runs one edit and returns the PNG bytes; with size, AI-upscaled to exactly that size."""
-        queued = self._json(
-            "/prompt", {"prompt": graph(uploaded, prompt, seed, megapixels, size)}
-        )["prompt_id"]
+        return self._run(graph(uploaded, prompt, seed, megapixels, size))
+
+    def upscale(self, uploaded: str, size: tuple[int, int]) -> bytes:
+        """The uploaded picture AI-upscaled to exactly size, as PNG bytes; no edit."""
+        nodes = {
+            "load": {"class_type": "LoadImage", "inputs": {"image": uploaded}},
+            **upscale_nodes(["load", 0], size),
+        }
+        nodes["save"] = save_node(["fit", 0])
+        return self._run(nodes)
+
+    def _run(self, nodes: dict) -> bytes:
+        queued = self._json("/prompt", {"prompt": nodes})["prompt_id"]
         deadline = time.time() + 900
         while time.time() < deadline:
             done = self._json(f"/history/{queued}").get(queued)
             if done:
                 if done["status"].get("status_str") == "error":
-                    raise RuntimeError(f"ComfyUI edit failed: {done['status']}")
+                    raise RuntimeError(f"ComfyUI run failed: {done['status']}")
                 out = next(iter(done["outputs"].values()))["images"][0]
                 query = urllib.parse.urlencode(
                     {k: out[k] for k in ("filename", "subfolder", "type")}
@@ -184,7 +194,7 @@ class Comfy:
                 ) as r:
                     return r.read()
             time.sleep(2)
-        raise RuntimeError("ComfyUI edit took over 15 min")
+        raise RuntimeError("ComfyUI run took over 15 min")
 
 
 # The fixed nodes of the edit graph: the P-H3 weights and the 8-step sampler.
@@ -274,21 +284,33 @@ def graph(
             "class_type": "VAEDecode",
             "inputs": {"samples": ["run", 0], "vae": ["vae", 0]},
         },
-        "save": {
-            "class_type": "SaveImage",
-            "inputs": {"images": ["decode", 0], "filename_prefix": "sky"},
-        },
+        "save": save_node(["decode", 0]),
     }
     if size:
-        nodes["upscaler"] = {
+        nodes |= upscale_nodes(["decode", 0], size)
+        nodes["save"] = save_node(["fit", 0])
+    return nodes
+
+
+def save_node(image: list) -> dict:
+    return {
+        "class_type": "SaveImage",
+        "inputs": {"images": image, "filename_prefix": "sky"},
+    }
+
+
+def upscale_nodes(image: list, size: tuple[int, int]) -> dict:
+    """Real-ESRGAN x4 on image, then Lanczos to exactly size; the result is node "fit"."""
+    return {
+        "upscaler": {
             "class_type": "UpscaleModelLoader",
             "inputs": {"model_name": UPSCALER},
-        }
-        nodes["upscale"] = {
+        },
+        "upscale": {
             "class_type": "ImageUpscaleWithModel",
-            "inputs": {"upscale_model": ["upscaler", 0], "image": ["decode", 0]},
-        }
-        nodes["fit"] = {
+            "inputs": {"upscale_model": ["upscaler", 0], "image": image},
+        },
+        "fit": {
             "class_type": "ImageScale",
             "inputs": {
                 "image": ["upscale", 0],
@@ -297,6 +319,5 @@ def graph(
                 "height": size[1],
                 "crop": "disabled",
             },
-        }
-        nodes["save"]["inputs"]["images"] = ["fit", 0]
-    return nodes
+        },
+    }
