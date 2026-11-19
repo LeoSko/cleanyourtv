@@ -1387,8 +1387,14 @@ class WeatherLayer {
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, lw, lh);
     c.setTransform(lw / width, 0, 0, lh / height, 0, 0);
+    // One repeating pattern, not copies side by side: on the GPU the join of two copies at a fractional x
+    // showed as a thin line that slid across the sky with the wind (FLEET-402).
+    const clouds = c.createPattern(this.clouds, 'repeat-x');
+    clouds.setTransform(new DOMMatrix().translate(this.cloudOffset, 0)
+      .scale(tile / this.clouds.width, band / this.clouds.height));
     c.globalAlpha = this.fx.clouds * CLOUD_OPACITY;
-    for (let x = this.cloudOffset - tile; x < width; x += tile) c.drawImage(this.clouds, x, 0, tile, band);
+    c.fillStyle = clouds;
+    c.fillRect(0, 0, width, band);
     c.globalAlpha = 1;
     for (const g of this.cloudLights) {
       c.globalCompositeOperation = g.op;
