@@ -2,9 +2,10 @@
 
 The page is served behind a token query parameter, so it cannot load scripts or the star catalog by URL.
 Each ES module becomes a function scope that returns its exports; its imports read the scopes of the
-modules before it. launcher/sky/src/main/assets/stars.csv goes into bodies.js.
+modules before it. launcher/sky/src/main/assets/stars.csv and src/moon.jpg go into bodies.js.
 """
 
+import base64
 import json
 import re
 from pathlib import Path
@@ -47,6 +48,8 @@ def module(name: str) -> str:
     """One source file as a scope: `const m_<name> = (() => { ...; return {exports}; })();`."""
     code = (HERE / "src" / f"{name}.js").read_text(encoding="utf-8")
     code = code.replace("/*STARS*/''", stars_literal(), 1)
+    moon = base64.b64encode((HERE / "src" / "moon.jpg").read_bytes()).decode()
+    code = code.replace("/*MOON*/''", f"'data:image/jpeg;base64,{moon}'", 1)
 
     def bind(m: re.Match) -> str:
         names = m.group(2) or "{" + m.group(3) + "}"

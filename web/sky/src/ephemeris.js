@@ -74,15 +74,21 @@ export function illumination(moonEq, sunEq) {
   return (1 + Math.cos(phase)) / 2;
 }
 
+// Radians from the screen's +x axis (y down) toward a position angle on the moon's disc (radians from the
+// celestial north through east).
+export function moonOnScreen(positionAngle, moonEq, jd, lat, lon) {
+  const hourAngle = (siderealTime(jd, lon) - moonEq.ra) * RAD;
+  const parallactic = Math.atan2(Math.sin(hourAngle),
+    tand(lat) * cosd(moonEq.dec) - sind(moonEq.dec) * Math.cos(hourAngle));
+  const fromZenith = positionAngle - parallactic;
+  return Math.atan2(-Math.cos(fromZenith), -Math.sin(fromZenith));
+}
+
 // Radians from the screen's +x axis (y down) toward the moon's bright limb.
 export function brightLimbOnScreen(moonEq, sunEq, jd, lat, lon) {
   const limb = Math.atan2(cosd(sunEq.dec) * sind(sunEq.ra - moonEq.ra),
     sind(sunEq.dec) * cosd(moonEq.dec) - cosd(sunEq.dec) * sind(moonEq.dec) * cosd(sunEq.ra - moonEq.ra));
-  const hourAngle = (siderealTime(jd, lon) - moonEq.ra) * RAD;
-  const parallactic = Math.atan2(Math.sin(hourAngle),
-    tand(lat) * cosd(moonEq.dec) - sind(moonEq.dec) * Math.cos(hourAngle));
-  const fromZenith = limb - parallactic;
-  return Math.atan2(-Math.cos(fromZenith), -Math.sin(fromZenith));
+  return moonOnScreen(limb, moonEq, jd, lat, lon);
 }
 
 // A J2000 place moved to the equinox of the date (first order).

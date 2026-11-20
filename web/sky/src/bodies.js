@@ -3,7 +3,7 @@
 import * as Ephemeris from './ephemeris.js';
 import * as Planets from './planets.js';
 import * as SkyModel from './model.js';
-import { radial } from './model.js';
+import { layer, radial } from './model.js';
 
 // build.py puts launcher/sky/src/main/assets/stars.csv here (Yale Bright Star Catalogue, V/50, to V 4.5).
 const STARS_CSV = /*STARS*/'';
@@ -66,14 +66,65 @@ function drawSun(ctx, p, sun, through, clear) {
   disc(ctx, x, y, core * 1.6, radial(ctx, x, y, core * 1.6, white, [[0, seen], [0.6, seen], [1, 0]]));
 }
 
-// The lit part of a disc with the bright limb toward +x; the terminator is a half ellipse whose width runs
-// from r (new) through 0 (half) to -r (full).
-function litPart(ctx, r, lit) {
-  const e = 1 - 2 * lit;
-  ctx.beginPath();
-  ctx.arc(0, 0, r, -Math.PI / 2, Math.PI / 2, false);
-  ctx.ellipse(0, 0, Math.max(0.01, Math.abs(e) * r), r, 0, Math.PI / 2, -Math.PI / 2, e > 0);
-  ctx.closePath();
+// The moon's near side, lunar longitude and latitude -90 to 90 degrees left to right and top to bottom: NASA
+// SVS CGI Moon Kit (LRO LROC), public domain. build.py puts web/sky/src/moon.jpg here as a data URL.
+const MOON_MAP = /*MOON*/'';
+const moonMap = (() => {
+  const image = new Image();
+  const map = { size: 0, albedo: null };
+  image.onload = () => {
+    const { ctx } = layer(image.width, image.height);
+    ctx.drawImage(image, 0, 0);
+    const px = ctx.getImageData(0, 0, image.width, image.height).data;
+    // Maria reflect about half the light of the highlands.
+    map.albedo = Float32Array.from({ length: image.width * image.height }, (_, i) => 0.5 + 0.5 * px[i * 4] / 255);
+    map.size = image.width;
+  };
+  if (MOON_MAP) image.src = MOON_MAP;
+  return map;
+})();
+
+// The moon as the eye sees it, on a canvas 2r + 2 wide: each pixel of the disc is a point of the sphere,
+// lit by the sun at the moon's phase angle (Lommel-Seeliger, the law for the dusty lunar soil), and its
+// albedo is the map at that point. The terminator is soft and in the right place for any phase; on a thin
+// crescent at night the earthshine shows the rest of the disc faintly.
+function moonDisc(r, lit, limbAngle, northAngle, earthshine) {
+  const size = Math.ceil(2 * r) + 2, c = size / 2;
+  const { canvas, ctx } = layer(size, size);
+  const image = ctx.createImageData(size, size);
+  const cosI = 2 * lit - 1, sinI = Math.sqrt(Math.max(0, 1 - cosI * cosI));
+  const sx = Math.cos(limbAngle) * sinI, sy = Math.sin(limbAngle) * sinI, sz = cosI;
+  // North and west on the sky, on screen: the map's up and right.
+  const nx = Math.cos(northAngle), ny = Math.sin(northAngle);
+  const wx = -ny, wy = nx;
+  for (let py = 0; py < size; py++) {
+    for (let px = 0; px < size; px++) {
+      const dx = (px + 0.5 - c) / r, dy = (py + 0.5 - c) / r;
+      const d = Math.hypot(dx, dy);
+      const cover = Math.max(0, Math.min(1, (1 - d) * r + 0.5));
+      if (cover <= 0) continue;
+      const z = Math.sqrt(Math.max(0, 1 - d * d));
+      const toSun = dx * sx + dy * sy + z * sz;
+      const light = toSun > 0 ? Math.min(1, 2 * toSun / (toSun + z + 1e-3)) : 0;
+      let albedo = 0.8;
+      if (moonMap.size) {
+        const west = dx * wx + dy * wy, north = dx * nx + dy * ny;
+        const lon = Math.atan2(west, z), lat = Math.asin(Math.max(-1, Math.min(1, north)));
+        const u = Math.min(moonMap.size - 1, Math.floor((lon / Math.PI + 0.5) * moonMap.size));
+        const v = Math.min(moonMap.size - 1, Math.floor((0.5 - lat / Math.PI) * moonMap.size));
+        albedo = moonMap.albedo[v * moonMap.size + u];
+      }
+      const value = albedo * Math.max(light, earthshine);
+      const i = (py * size + px) * 4;
+      image.data[i] = 244 * value;
+      image.data[i + 1] = 241 * value;
+      image.data[i + 2] = 230 * value;
+      // Unlit and earthshine-free, the disc lets the sky show through, as the dark moon does.
+      image.data[i + 3] = 255 * cover * Math.min(1, value / 0.25);
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  return canvas;
 }
 
 // sky: {place: {jd, lat, lon}, sunEq, sunAlt, through}.
@@ -88,14 +139,12 @@ function drawMoon(ctx, p, sky) {
   const x = p.x(moon.az), y = p.y(moon.alt);
   const lit = Ephemeris.illumination(moonEq, sky.sunEq);
   disc(ctx, x, y, r * 5, radial(ctx, x, y, r * 5, 0xdde4f0, [[0, 0.35 * lit * alpha], [1, 0]]));
-  disc(ctx, x, y, r, SkyModel.rgba(0x3a4050, 0.5 * alpha));   // earthshine on the dark side
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(Ephemeris.brightLimbOnScreen(moonEq, sky.sunEq, jd, lat, lon));
-  ctx.fillStyle = SkyModel.rgba(0xf4f1e6, alpha);
-  litPart(ctx, r, lit);
-  ctx.fill();
-  ctx.restore();
+  const earthshine = sky.sunAlt < -6 ? 0.08 * Math.max(0, 1 - lit / 0.3) : 0;
+  const moonImage = moonDisc(r, lit, Ephemeris.brightLimbOnScreen(moonEq, sky.sunEq, jd, lat, lon),
+    Ephemeris.moonOnScreen(0, moonEq, jd, lat, lon), earthshine);
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(moonImage, x - moonImage.width / 2, y - moonImage.height / 2);
+  ctx.globalAlpha = 1;
 }
 
 // Sun, moon and planets in surface coordinates; place is {jd, lat, lon}. The caller masks by the sky.

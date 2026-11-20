@@ -90,15 +90,21 @@ function illumination(moonEq, sunEq) {
   return (1 + Math.cos(phase)) / 2;
 }
 
+// Radians from the screen's +x axis (y down) toward a position angle on the moon's disc (radians from the
+// celestial north through east).
+function moonOnScreen(positionAngle, moonEq, jd, lat, lon) {
+  const hourAngle = (siderealTime(jd, lon) - moonEq.ra) * RAD;
+  const parallactic = Math.atan2(Math.sin(hourAngle),
+    tand(lat) * cosd(moonEq.dec) - sind(moonEq.dec) * Math.cos(hourAngle));
+  const fromZenith = positionAngle - parallactic;
+  return Math.atan2(-Math.cos(fromZenith), -Math.sin(fromZenith));
+}
+
 // Radians from the screen's +x axis (y down) toward the moon's bright limb.
 function brightLimbOnScreen(moonEq, sunEq, jd, lat, lon) {
   const limb = Math.atan2(cosd(sunEq.dec) * sind(sunEq.ra - moonEq.ra),
     sind(sunEq.dec) * cosd(moonEq.dec) - cosd(sunEq.dec) * sind(moonEq.dec) * cosd(sunEq.ra - moonEq.ra));
-  const hourAngle = (siderealTime(jd, lon) - moonEq.ra) * RAD;
-  const parallactic = Math.atan2(Math.sin(hourAngle),
-    tand(lat) * cosd(moonEq.dec) - sind(moonEq.dec) * Math.cos(hourAngle));
-  const fromZenith = limb - parallactic;
-  return Math.atan2(-Math.cos(fromZenith), -Math.sin(fromZenith));
+  return moonOnScreen(limb, moonEq, jd, lat, lon);
 }
 
 // A J2000 place moved to the equinox of the date (first order).
@@ -110,7 +116,7 @@ function precess(ra, dec, jd) {
 }
 
 
-return { RAD, sind, norm, julianDay, centuries, fromEcliptic, sun, moon, horizontal, topocentric, illumination, brightLimbOnScreen, precess };
+return { RAD, sind, norm, julianDay, centuries, fromEcliptic, sun, moon, horizontal, topocentric, illumination, moonOnScreen, brightLimbOnScreen, precess };
 })();
 
 const m_model = (() => {
@@ -412,7 +418,7 @@ const m_bodies = (() => {
 const Ephemeris = m_ephemeris;
 const Planets = m_planets;
 const SkyModel = m_model;
-const { radial } = m_model;
+const { layer, radial } = m_model;
 
 // build.py puts launcher/sky/src/main/assets/stars.csv here (Yale Bright Star Catalogue, V/50, to V 4.5).
 const STARS_CSV = 
@@ -480,14 +486,65 @@ function drawSun(ctx, p, sun, through, clear) {
   disc(ctx, x, y, core * 1.6, radial(ctx, x, y, core * 1.6, white, [[0, seen], [0.6, seen], [1, 0]]));
 }
 
-// The lit part of a disc with the bright limb toward +x; the terminator is a half ellipse whose width runs
-// from r (new) through 0 (half) to -r (full).
-function litPart(ctx, r, lit) {
-  const e = 1 - 2 * lit;
-  ctx.beginPath();
-  ctx.arc(0, 0, r, -Math.PI / 2, Math.PI / 2, false);
-  ctx.ellipse(0, 0, Math.max(0.01, Math.abs(e) * r), r, 0, Math.PI / 2, -Math.PI / 2, e > 0);
-  ctx.closePath();
+// The moon's near side, lunar longitude and latitude -90 to 90 degrees left to right and top to bottom: NASA
+// SVS CGI Moon Kit (LRO LROC), public domain. build.py puts web/sky/src/moon.jpg here as a data URL.
+const MOON_MAP = 'data:image/jpeg;base64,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';
+const moonMap = (() => {
+  const image = new Image();
+  const map = { size: 0, albedo: null };
+  image.onload = () => {
+    const { ctx } = layer(image.width, image.height);
+    ctx.drawImage(image, 0, 0);
+    const px = ctx.getImageData(0, 0, image.width, image.height).data;
+    // Maria reflect about half the light of the highlands.
+    map.albedo = Float32Array.from({ length: image.width * image.height }, (_, i) => 0.5 + 0.5 * px[i * 4] / 255);
+    map.size = image.width;
+  };
+  if (MOON_MAP) image.src = MOON_MAP;
+  return map;
+})();
+
+// The moon as the eye sees it, on a canvas 2r + 2 wide: each pixel of the disc is a point of the sphere,
+// lit by the sun at the moon's phase angle (Lommel-Seeliger, the law for the dusty lunar soil), and its
+// albedo is the map at that point. The terminator is soft and in the right place for any phase; on a thin
+// crescent at night the earthshine shows the rest of the disc faintly.
+function moonDisc(r, lit, limbAngle, northAngle, earthshine) {
+  const size = Math.ceil(2 * r) + 2, c = size / 2;
+  const { canvas, ctx } = layer(size, size);
+  const image = ctx.createImageData(size, size);
+  const cosI = 2 * lit - 1, sinI = Math.sqrt(Math.max(0, 1 - cosI * cosI));
+  const sx = Math.cos(limbAngle) * sinI, sy = Math.sin(limbAngle) * sinI, sz = cosI;
+  // North and west on the sky, on screen: the map's up and right.
+  const nx = Math.cos(northAngle), ny = Math.sin(northAngle);
+  const wx = -ny, wy = nx;
+  for (let py = 0; py < size; py++) {
+    for (let px = 0; px < size; px++) {
+      const dx = (px + 0.5 - c) / r, dy = (py + 0.5 - c) / r;
+      const d = Math.hypot(dx, dy);
+      const cover = Math.max(0, Math.min(1, (1 - d) * r + 0.5));
+      if (cover <= 0) continue;
+      const z = Math.sqrt(Math.max(0, 1 - d * d));
+      const toSun = dx * sx + dy * sy + z * sz;
+      const light = toSun > 0 ? Math.min(1, 2 * toSun / (toSun + z + 1e-3)) : 0;
+      let albedo = 0.8;
+      if (moonMap.size) {
+        const west = dx * wx + dy * wy, north = dx * nx + dy * ny;
+        const lon = Math.atan2(west, z), lat = Math.asin(Math.max(-1, Math.min(1, north)));
+        const u = Math.min(moonMap.size - 1, Math.floor((lon / Math.PI + 0.5) * moonMap.size));
+        const v = Math.min(moonMap.size - 1, Math.floor((0.5 - lat / Math.PI) * moonMap.size));
+        albedo = moonMap.albedo[v * moonMap.size + u];
+      }
+      const value = albedo * Math.max(light, earthshine);
+      const i = (py * size + px) * 4;
+      image.data[i] = 244 * value;
+      image.data[i + 1] = 241 * value;
+      image.data[i + 2] = 230 * value;
+      // Unlit and earthshine-free, the disc lets the sky show through, as the dark moon does.
+      image.data[i + 3] = 255 * cover * Math.min(1, value / 0.25);
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  return canvas;
 }
 
 // sky: {place: {jd, lat, lon}, sunEq, sunAlt, through}.
@@ -502,14 +559,12 @@ function drawMoon(ctx, p, sky) {
   const x = p.x(moon.az), y = p.y(moon.alt);
   const lit = Ephemeris.illumination(moonEq, sky.sunEq);
   disc(ctx, x, y, r * 5, radial(ctx, x, y, r * 5, 0xdde4f0, [[0, 0.35 * lit * alpha], [1, 0]]));
-  disc(ctx, x, y, r, SkyModel.rgba(0x3a4050, 0.5 * alpha));   // earthshine on the dark side
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(Ephemeris.brightLimbOnScreen(moonEq, sky.sunEq, jd, lat, lon));
-  ctx.fillStyle = SkyModel.rgba(0xf4f1e6, alpha);
-  litPart(ctx, r, lit);
-  ctx.fill();
-  ctx.restore();
+  const earthshine = sky.sunAlt < -6 ? 0.08 * Math.max(0, 1 - lit / 0.3) : 0;
+  const moonImage = moonDisc(r, lit, Ephemeris.brightLimbOnScreen(moonEq, sky.sunEq, jd, lat, lon),
+    Ephemeris.moonOnScreen(0, moonEq, jd, lat, lon), earthshine);
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(moonImage, x - moonImage.width / 2, y - moonImage.height / 2);
+  ctx.globalAlpha = 1;
 }
 
 // Sun, moon and planets in surface coordinates; place is {jd, lat, lon}. The caller masks by the sky.
