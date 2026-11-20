@@ -6,8 +6,9 @@
 # Lively's library takes a local web wallpaper only, so a stub page there opens the hosted one, which
 # reads the sky packs with this PC's own read-only token.
 # The lock screen gets a still of the sky every 15 minutes (lockscreen.ps1), a sky that Lively left paused is
-# set again (heal.ps1; both must sit next to this file),
-# and the screensaver is Lively's, so the idle screen shows the moving sky.
+# set again (heal.ps1; both, and explore.ps1, must sit next to this file),
+# the screensaver is Lively's, so the idle screen shows the moving sky, and the desktop's right-click
+# menu gets "Next sky picture".
 #   powershell -ExecutionPolicy Bypass -File install-lively.ps1 -Token <token> -Facing 270
 param(
     [Parameter(Mandatory = $true)][string]$Token,
@@ -93,7 +94,7 @@ Register-ScheduledTask -TaskName 'LiveSkyWallpaper' -Force -Trigger (@($logon) +
 # The lock screen: a still of the sky every 15 minutes (lockscreen.ps1).
 $lock = Join-Path $dir 'lockscreen.ps1'
 $heal = Join-Path $dir 'heal.ps1'
-Copy-Item (Join-Path $PSScriptRoot 'lockscreen.ps1'), (Join-Path $PSScriptRoot 'heal.ps1') $dir -Force
+Copy-Item (Join-Path $PSScriptRoot 'lockscreen.ps1'), (Join-Path $PSScriptRoot 'heal.ps1'), (Join-Path $PSScriptRoot 'explore.ps1') $dir -Force
 $quarter = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 15)
 Register-ScheduledTask -TaskName 'LiveSkyLockScreen' -Force -Trigger $quarter `
     -Action (Hidden $lock "-Url `"$url`"") -Principal $principal -Settings $taskSettings | Out-Null
@@ -103,6 +104,37 @@ Start-ScheduledTask -TaskName 'LiveSkyLockScreen'
 $two = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 2)
 Register-ScheduledTask -TaskName 'LiveSkyHeal' -Force -Trigger $two `
     -Action (Hidden $heal) -Principal $principal -Settings $taskSettings | Out-Null
+
+# The desktop's right-click menu acts on the sky (FLEET-408). Windows Spotlight as the hidden desktop
+# background put its own "Next desktop background" and "Explore background" there, for a picture under the
+# sky, so the background becomes a still of the sky and these two items replace them. Next is not a click on
+# the page: a stray double click moved every screen to an older picture (FLEET-407). The screens follow the
+# shared pick within 30 seconds.
+$still = Get-ChildItem (Join-Path $dir 'lock-*.png') -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime | Select-Object -Last 1
+if ($still) {
+    Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\DesktopSpotlight\Settings' -Name EnabledState -Value 0
+    Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers' -Name BackgroundType -Value 0
+    Set-ItemProperty 'HKCU:\Control Panel\Desktop' -Name WallpaperStyle -Value '22'
+    Add-Type 'using System.Runtime.InteropServices; public class LiveSkyWall {
+        [DllImport("user32", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfo(int a, int b, string c, int d); }'
+    # SPI_SETDESKWALLPAPER, saved and broadcast.
+    [LiveSkyWall]::SystemParametersInfo(20, 0, $still.FullName, 3) | Out-Null
+}
+$explore = Join-Path $dir 'explore.ps1'
+$menu = 'HKCU:\Software\Classes\DesktopBackground\Shell'
+Remove-Item "$menu\LiveSkyNext" -Recurse -ErrorAction SilentlyContinue
+$items = [ordered]@{
+    LiveSkyANext    = @('Next background', ("conhost.exe --headless powershell.exe -NoProfile -Command " +
+            "`"Invoke-RestMethod -Method Post 'https://dash.seapy.org/api/tv/device/sky/next?token=$Token'`""))
+    LiveSkyBExplore = @('Explore background', ("conhost.exe --headless powershell.exe -NoProfile " +
+            "-ExecutionPolicy Bypass -File `"$explore`" -Token $Token"))
+}
+foreach ($key in $items.Keys) {
+    New-Item -Force "$menu\$key\command" | Out-Null
+    Set-ItemProperty "$menu\$key" -Name '(default)' -Value $items[$key][0]
+    Set-ItemProperty "$menu\$key\command" -Name '(default)' -Value $items[$key][1]
+}
 
 # The screensaver: Lively's own .scr shows the moving sky while the PC idles. The timeout and the password
 # on wake stay as Windows (or the employer's policy) has them. Windows runs a .scr path with no spaces only.
