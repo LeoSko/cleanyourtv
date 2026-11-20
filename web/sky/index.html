@@ -1511,8 +1511,8 @@ const state = {
   timer: 0, framePending: false, composing: false, again: false,
 };
 
-async function getJson(href, init) {
-  const response = await fetch(href, { cache: 'no-store', ...init });
+async function getJson(href) {
+  const response = await fetch(href, { cache: 'no-store' });
   if (!response.ok) throw new Error(`${response.status} ${href.split('?')[0]}`);
   return response.json();
 }
@@ -1711,26 +1711,11 @@ async function poll() {
   if (state.wantedId !== before) compose();
 }
 
-// A double click on the desktop moves every screen to the next picture.
-async function next() {
-  try {
-    const id = (await getJson(url('next'), { method: 'POST' })).id;
-    if (id && !(id in state.revs)) await fetchIndex();
-    if (!id || !(id in state.revs)) return;
-    state.wantedId = id;
-    state.currentAt = Date.now();
-    compose();
-  } catch (e) {
-    console.warn('next', e);
-  }
-}
-
 let resizeTimer = 0;
 addEventListener('resize', () => {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(compose, 300);
 });
-addEventListener('dblclick', next);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') update();
 });

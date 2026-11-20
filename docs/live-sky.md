@@ -109,8 +109,8 @@ serves it at `/api/tv/device/sky/web/index.html?token=T&facing=270`, so every ro
   overrides `time=2026-11-12T19:30` (local time), `code=<WMO code>`, `clouds=<0-100>`, `shine=0` (no sun shine), `pack=<id>` (one pack, not the shared pick).
 - All screens show the same pack: `GET /api/tv/device/sky/current?token=` gives `{"id"}`, read every 30
   seconds; without it, the first id of the index's `order`, else the first pack. A new id crossfades in.
-- A double click on the desktop (Lively forwards the mouse) sends `POST /api/tv/device/sky/next?token=`
-  and shows the returned `{"id"}` at once.
+- The desktop takes no clicks: a double click once sent Next and moved every screen, the work PC too, back to
+  an older picture (FLEET-407). Next is on the dashboard and the projector.
 - The index every 5 minutes, the weather every 10, a new frame every minute. The `_4k` pictures load when
   the screen is wider than 2000 device pixels.
 
