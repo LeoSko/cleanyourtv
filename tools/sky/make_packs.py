@@ -154,9 +154,10 @@ def same_scene(day: np.ndarray, variant: np.ndarray) -> bool:
     that keeps the horizon and paints houses or a city on it (FLEET-413)."""
     return ask_vision(
         "Picture 1 is a photo. Picture 2 should be the same photo with only the light changed to another time"
-        " of day. Compare the objects, their shapes and where they are: the land, buildings, animals, people,"
-        " the horizon. Ignore the colours, the light, the sun, the sky and the clouds. Does picture 2 show the"
-        " same scene with the same objects in the same places? Answer with one word: same or different.",
+        " of day. Look at each part of picture 2 where picture 1 shows open sky or water: does picture 2 put"
+        " land, rocks, plants, buildings, houses, a town or lamps there? Then compare the objects, their shapes"
+        " and where they are. Ignore the colours, the light and the clouds. Answer with one word: same, if"
+        " picture 2 shows the same objects in the same places and adds nothing, else different.",
         Image.fromarray(day),
         Image.fromarray(variant),
     ).startswith("same")
