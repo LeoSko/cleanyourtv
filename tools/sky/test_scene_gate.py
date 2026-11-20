@@ -1,0 +1,59 @@
+"""An edit that paints another scene is not a time-of-day variant: the pack gets the graded photo (FLEET-413).
+
+tools/sky/.venv/bin/python -m pytest tools/sky/test_scene_gate.py
+"""
+
+import io
+import sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import make_packs
+
+
+class Editor:
+    """Stands in for ComfyUI: each edit hands back the day picture, so ECC passes."""
+
+    def __init__(self, day: Image.Image):
+        self.day = day
+        self.edits = 0
+
+    def edit(self, *_args) -> bytes:
+        self.edits += 1
+        buf = io.BytesIO()
+        self.day.save(buf, "PNG")
+        return buf.getvalue()
+
+
+def run(tmp_path, monkeypatch, same: bool):
+    ramp = np.linspace(40, 220, 96, dtype=np.float32)
+    day = Image.fromarray(
+        np.stack([np.tile(ramp, (54, 1))] * 3, axis=2).astype(np.uint8)
+    )
+    monkeypatch.setattr(make_packs, "gpu_yield", lambda: False)
+    monkeypatch.setattr(make_packs, "same_scene", lambda _day, _variant: same)
+    monkeypatch.setattr(make_packs.layers, "align", lambda edited, _day: (edited, 1.0))
+    sky = np.full((54, 96), 255, np.uint8)
+    monkeypatch.setattr(make_packs.layers, "sky_mask", lambda _image: sky)
+    monkeypatch.setattr(make_packs.layers, "depth_map", lambda _image, _sky: sky)
+    server = Editor(day)
+    make_packs.finish(tmp_path, day, "day.jpg", server)
+    return np.asarray(day, np.float32), server
+
+
+def test_an_edit_with_another_scene_gives_the_graded_photo(tmp_path, monkeypatch):
+    day, server = run(tmp_path, monkeypatch, same=False)
+    assert server.edits == make_packs.TRIES * len(make_packs.GRADE)
+    night = np.asarray(Image.open(tmp_path / "night_4k.jpg"), np.float32)
+    graded = day * make_packs.GRADE["night"]
+    assert np.abs(night - graded).mean() < 12
+
+
+def test_an_edit_with_the_same_scene_is_kept_at_the_first_seed(tmp_path, monkeypatch):
+    day, server = run(tmp_path, monkeypatch, same=True)
+    assert server.edits == len(make_packs.GRADE)
+    night = np.asarray(Image.open(tmp_path / "night_4k.jpg"), np.float32)
+    assert np.abs(night - day).mean() < 12

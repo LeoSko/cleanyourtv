@@ -109,16 +109,15 @@ def source_image(pid: str, url: str) -> Image.Image:
     return crop_16_9(Image.open(source).convert("RGB"))
 
 
-def in_daylight(image: Image.Image) -> bool:
-    """Whether the photo shows full day, by the local vision model; a sunrise photo would look early all day."""
-    small = image.copy()
-    small.thumbnail((512, 512))
-    buf = io.BytesIO()
-    small.save(buf, "JPEG", quality=85)
-    question = (
-        "When was this photo taken? Look at the light in the sky and on the land. Answer with one word:"
-        " day (sun well above the horizon, daylight), sunrise, sunset, twilight (blue hour), or night."
-    )
+def ask_vision(question: str, *images: Image.Image) -> str:
+    """The local vision model's short answer about the images, in lower case."""
+    encoded = []
+    for image in images:
+        small = image.copy()
+        small.thumbnail((512, 512))
+        buf = io.BytesIO()
+        small.convert("RGB").save(buf, "JPEG", quality=85)
+        encoded.append(base64.b64encode(buf.getvalue()).decode())
     body = {
         "model": VISION,
         "stream": False,
@@ -128,7 +127,7 @@ def in_daylight(image: Image.Image) -> bool:
             {
                 "role": "user",
                 "content": question,
-                "images": [base64.b64encode(buf.getvalue()).decode()],
+                "images": encoded,
             }
         ],
     }
@@ -138,8 +137,29 @@ def in_daylight(image: Image.Image) -> bool:
         {"Content-Type": "application/json"},
     )
     with urllib.request.urlopen(request, timeout=900) as r:
-        answer = json.loads(r.read())["message"]["content"].strip().lower()
-    return answer.startswith("day")
+        return json.loads(r.read())["message"]["content"].strip().lower()
+
+
+def in_daylight(image: Image.Image) -> bool:
+    """Whether the photo shows full day, by the local vision model; a sunrise photo would look early all day."""
+    return ask_vision(
+        "When was this photo taken? Look at the light in the sky and on the land. Answer with one word:"
+        " day (sun well above the horizon, daylight), sunrise, sunset, twilight (blue hour), or night.",
+        image,
+    ).startswith("day")
+
+
+def same_scene(day: np.ndarray, variant: np.ndarray) -> bool:
+    """Whether the edit shows the photo's own scene, by the local vision model. ECC on edges passes an edit
+    that keeps the horizon and paints houses or a city on it (FLEET-413)."""
+    return ask_vision(
+        "Picture 1 is a photo. Picture 2 should be the same photo with only the light changed to another time"
+        " of day. Compare the objects, their shapes and where they are: the land, buildings, animals, people,"
+        " the horizon. Ignore the colours, the light, the sun, the sky and the clouds. Does picture 2 show the"
+        " same scene with the same objects in the same places? Answer with one word: same or different.",
+        Image.fromarray(day),
+        Image.fromarray(variant),
+    ).startswith("same")
 
 
 def make(
@@ -161,15 +181,14 @@ def make(
             return None
         else:
             # The edit sometimes keeps the low warm light: the vision model rates it, and a new seed retries.
+            # With no good edit the day picture is the photo itself.
+            aligned = day
             for attempt in range(TRIES):
-                aligned, score = best_edit(
-                    server, uploaded, comfy.DAYLIGHT, 100 * attempt, day
-                )
-                ok = in_daylight(Image.fromarray(aligned))
-                print(
-                    f"{pid}: daylight aligned, ECC {score:.3f}, day: {ok}", flush=True
-                )
+                edit = best_edit(server, uploaded, comfy.DAYLIGHT, 100 * attempt, day)
+                ok = edit is not None and in_daylight(Image.fromarray(edit))
+                print(f"{pid}: daylight edit, day: {ok}", flush=True)
                 if ok:
+                    aligned = edit
                     break
             save_jpg(pack, "day", aligned)
     return finish(pack, day_image, uploaded, server)
@@ -267,8 +286,11 @@ def finish(
             return None
         # A wide picture is twice the edit's size: Real-ESRGAN, not the alignment's Lanczos, fills it.
         size = day_image.size if day_image.width > FULL[0] else None
-        aligned, score = best_edit(server, uploaded, prompt, seed, day, size)
-        print(f"{pack}: {name} aligned, ECC {score:.3f}", flush=True)
+        aligned = best_edit(server, uploaded, prompt, seed, day, size)
+        if aligned is None:
+            # No edit kept the scene: the photo in the light of that time, as on a still pack.
+            print(f"{pack}: {name} graded, no edit kept the scene", flush=True)
+            aligned = (day * GRADE[name]).round().astype(np.uint8)
         save_jpg(pack, name, aligned)
     Image.fromarray(sky).save(pack / "sky.png")
     Image.fromarray(layers.depth_map(day_image, sky)).save(pack / "depth.png")
@@ -291,8 +313,8 @@ def best_edit(
     day: np.ndarray,
     size: tuple[int, int] | None = None,
 ):
-    """The edit that keeps the framing best: up to TRIES seeds, stopping at the first with ECC >= MIN_ECC."""
-    best = None
+    """The first of up to TRIES seeds whose edit keeps the framing (ECC >= MIN_ECC) and the scene (same_scene),
+    aligned on day; None when none does."""
     for attempt in range(TRIES):
         edited = np.asarray(
             Image.open(
@@ -304,11 +326,14 @@ def best_edit(
             ).convert("RGB")
         )
         aligned, score = layers.align(edited, day)
-        if best is None or score > best[1]:
-            best = (aligned, score)
-        if score >= MIN_ECC:
-            break
-    return best
+        same = score >= MIN_ECC and same_scene(day, aligned)
+        print(
+            f"edit seed {seed + 10 * attempt}: ECC {score:.3f}, same scene: {same}",
+            flush=True,
+        )
+        if same:
+            return aligned
+    return None
 
 
 def narrow(pid: str) -> bool:

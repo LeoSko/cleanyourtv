@@ -23,7 +23,8 @@ SIGMAS = (
 )
 KEEP = (
     " Keep every object, the framing, the camera position and the composition exactly as they are."
-    " No sun disc, no moon and no stars in the sky."
+    " No sun disc, no moon and no stars in the sky. Add nothing that is not in the photograph: no buildings,"
+    " houses, city, street lights, land or animals."
 )
 # Comfy-Org/Real-ESRGAN_repackaged, in ComfyUI/models/upscale_models.
 UPSCALER = "RealESRGAN_x4plus.safetensors"
@@ -37,11 +38,12 @@ PROMPTS = {
     " orange and red near the horizon." + KEEP,
     "blue": "Edit <Picture 1>. The same photograph at blue hour, twenty minutes after sunset. Deep blue sky"
     " with a faint warm glow at the horizon, cool blue shading, and street lights and windows that just"
-    " came on, where the scene has them." + KEEP,
+    " came on, only where the photograph already has them." + KEEP,
     "night": "Edit <Picture 1>. The same photograph late at night under a clear starless sky. Dark navy"
     " sky, and the land in cool, desaturated blue-grey moonlight: rocks, plants and ground lose their"
     " daytime colour and no red or orange glow remains on them. Warm lit windows, street lights and"
-    " lamps only where the scene has them. Unlit nature stays dark." + KEEP,
+    " lamps only where the photograph already has them. Unlit nature stays dark."
+    + KEEP,
 }
 # The wide (32:9) day picture for two side-by-side screens: the 16:9 day picture sits in the middle, and the
 # bands at its sides hold a mirror copy so blurred that only the layout of sky, land and water stays. A flat
