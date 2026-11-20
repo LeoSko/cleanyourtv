@@ -327,6 +327,9 @@ def best_edit(
             ).convert("RGB")
         )
         aligned, score = layers.align(edited, day)
+        if score >= MIN_ECC:
+            # The vision model and the edit model do not fit in VRAM at once.
+            server.free()
         same = score >= MIN_ECC and same_scene(day, aligned)
         print(
             f"edit seed {seed + 10 * attempt}: ECC {score:.3f}, same scene: {same}",
@@ -409,10 +412,9 @@ def main():
                 return
             if not narrow(pid) and make_wide(pid, server) is None:
                 return
-            if (
-                not (pack / "wide" / "scene.json").is_file()
-                and band_wide(pid, server) is None
-            ):
+            # A band set also takes again each variant that a scene check removed (FLEET-413).
+            missing = not all((pack / "wide" / f"{n}.jpg").is_file() for n in VARIANTS)
+            if missing and band_wide(pid, server) is None:
                 return
             if (pack / "wide" / "scene.json").is_file():
                 # scene.json names the wide pack's horizon, and its new rev makes the screens load it.

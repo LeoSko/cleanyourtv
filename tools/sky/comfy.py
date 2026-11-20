@@ -179,6 +179,16 @@ class Comfy:
         nodes["save"] = save_node(["fit", 0])
         return self._run(nodes)
 
+    def free(self):
+        """Unloads the models from VRAM, for the vision model; the next job loads them again."""
+        # The reply has no body, so not _json.
+        req = urllib.request.Request(
+            self.base + "/free",
+            data=json.dumps({"unload_models": True, "free_memory": True}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        urllib.request.urlopen(req, timeout=60).close()
+
     def _run(self, nodes: dict) -> bytes:
         queued = self._json("/prompt", {"prompt": nodes})["prompt_id"]
         deadline = time.time() + 900

@@ -21,6 +21,9 @@ class Editor:
         self.day = day
         self.edits = 0
 
+    def free(self):
+        pass
+
     def edit(self, *_args) -> bytes:
         self.edits += 1
         buf = io.BytesIO()
