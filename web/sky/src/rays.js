@@ -22,8 +22,8 @@ const HALO = 70;
 // Ray-map pixels of blur on the shafts' edges, as the sun's disc and the air soften them.
 const SOFT = 3;
 const ONE_PX_SCALE = 1920 / 180;
-// The shine moves slowly: 15 frames a second are enough.
-export const FRAME_MS = 66;
+// The shine moves slowly: 10 frames a second are enough.
+export const FRAME_MS = 100;
 
 const clamp = (v) => Math.max(0, Math.min(1, v));
 

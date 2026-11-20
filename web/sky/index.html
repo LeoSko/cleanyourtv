@@ -592,8 +592,8 @@ const HALO = 70;
 // Ray-map pixels of blur on the shafts' edges, as the sun's disc and the air soften them.
 const SOFT = 3;
 const ONE_PX_SCALE = 1920 / 180;
-// The shine moves slowly: 15 frames a second are enough.
-const FRAME_MS = 66;
+// The shine moves slowly: 10 frames a second are enough.
+const FRAME_MS = 100;
 
 const clamp = (v) => Math.max(0, Math.min(1, v));
 
@@ -1454,8 +1454,12 @@ class WeatherLayer {
   }
 
   // Milliseconds until the next frame; 0 when nothing moves.
+  // Rain and snow fall fast. Clouds and fog drift less than a pixel a frame at 10 frames a second, and each
+  // frame redraws the whole span: 25 frames took half the work PC's GPU (FLEET-409).
   frameDelay(twinkle) {
-    if (SkyModel.animated(this.fx)) return 40;
+    const fx = this.fx;
+    if (fx.rainDrops > 0 || fx.snowFlakes > 0 || fx.storm) return 40;
+    if (SkyModel.animated(fx)) return 100;
     return twinkle ? 250 : 0;
   }
 }

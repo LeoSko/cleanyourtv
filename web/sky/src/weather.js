@@ -214,8 +214,12 @@ export class WeatherLayer {
   }
 
   // Milliseconds until the next frame; 0 when nothing moves.
+  // Rain and snow fall fast. Clouds and fog drift less than a pixel a frame at 10 frames a second, and each
+  // frame redraws the whole span: 25 frames took half the work PC's GPU (FLEET-409).
   frameDelay(twinkle) {
-    if (SkyModel.animated(this.fx)) return 40;
+    const fx = this.fx;
+    if (fx.rainDrops > 0 || fx.snowFlakes > 0 || fx.storm) return 40;
+    if (SkyModel.animated(fx)) return 100;
     return twinkle ? 250 : 0;
   }
 }
