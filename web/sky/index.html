@@ -212,6 +212,15 @@ function snowFlakes(code, cm) {
   return Math.trunc(Math.min(350, Math.max(base, cm * 120)));
 }
 
+// Thin high cirrus lets the sun through and hardly greys the sky; Open-Meteo's total cover counts it in full,
+// so a day with few low clouds under a cirrus veil read as overcast (FLEET-421).
+const HIGH_CLOUD_WEIGHT = 0.25;
+
+// The cloud cover the eye sees, percent, from Open-Meteo's low, mid and high layer covers in percent.
+function seenCover(low, mid, high) {
+  return 100 * (1 - (1 - low / 100) * (1 - mid / 100) * (1 - HIGH_CLOUD_WEIGHT * high / 100));
+}
+
 // The weather mapping for a view toward facing degrees; w is an Open-Meteo "current" reading.
 function effects(w, facing) {
   const code = w.code;
@@ -221,7 +230,7 @@ function effects(w, facing) {
   let fogStrength = 0;
   if (fog) fogStrength = w.visibility < 1000 ? Math.max(0.4, 1 - w.visibility / 1000) : 0.6;
   return {
-    clouds, overcast: clouds >= 0.9 || code === 3, rainDrops: rainDrops(code, w.precipitation),
+    clouds, overcast: clouds >= 0.9, rainDrops: rainDrops(code, w.precipitation),
     snowFlakes: snowFlakes(code, w.snowfall), fog: fogStrength, storm: code >= 95, windDx,
   };
 }
@@ -256,7 +265,7 @@ function radial(ctx, x, y, r, color, stops) {
   return g;
 }
 
-return { CALM, lerpColor, rgba, blend, NIGHT_DIM, dim, limitingMagnitude, crop, projection, effects, animated, seeded, layer, radial };
+return { CALM, lerpColor, rgba, blend, NIGHT_DIM, dim, limitingMagnitude, crop, projection, seenCover, effects, animated, seeded, layer, radial };
 })();
 
 const m_planets = (() => {
@@ -1550,8 +1559,8 @@ const SHINE = query.get('shine') !== '0';
 const FIXED_PACK = query.get('pack') || '';
 // Open-Meteo's forecast endpoint, set on the canvas like the launcher's weather_api.
 const WEATHER_API = canvas.dataset.weatherApi;
-const FIELDS = 'temperature_2m,weather_code,is_day,cloud_cover,precipitation,rain,snowfall,wind_speed_10m,'
-  + 'wind_direction_10m,visibility';
+const FIELDS = 'temperature_2m,weather_code,is_day,cloud_cover_low,cloud_cover_mid,cloud_cover_high,precipitation,'
+  + 'rain,snowfall,wind_speed_10m,wind_direction_10m,visibility';
 const MINUTE = 60000;
 const WEATHER_MS = 10 * MINUTE;
 const INDEX_MS = 5 * MINUTE;
@@ -1610,7 +1619,9 @@ async function fetchWeather() {
     const href = `${WEATHER_API}?latitude=${AT.lat}&longitude=${AT.lon}&current=${FIELDS}&timezone=auto`;
     const c = (await getJson(href)).current;
     state.weather = {
-      code: c.weather_code, cloudCover: c.cloud_cover ?? 0, precipitation: c.precipitation ?? 0,
+      code: c.weather_code,
+      cloudCover: SkyModel.seenCover(c.cloud_cover_low ?? 0, c.cloud_cover_mid ?? 0, c.cloud_cover_high ?? 0),
+      precipitation: c.precipitation ?? 0,
       snowfall: c.snowfall ?? 0, windKmh: c.wind_speed_10m ?? 0, windFrom: c.wind_direction_10m ?? 0,
       visibility: c.visibility ?? 50000,
     };

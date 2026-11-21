@@ -25,8 +25,8 @@ const SHINE = query.get('shine') !== '0';
 const FIXED_PACK = query.get('pack') || '';
 // Open-Meteo's forecast endpoint, set on the canvas like the launcher's weather_api.
 const WEATHER_API = canvas.dataset.weatherApi;
-const FIELDS = 'temperature_2m,weather_code,is_day,cloud_cover,precipitation,rain,snowfall,wind_speed_10m,'
-  + 'wind_direction_10m,visibility';
+const FIELDS = 'temperature_2m,weather_code,is_day,cloud_cover_low,cloud_cover_mid,cloud_cover_high,precipitation,'
+  + 'rain,snowfall,wind_speed_10m,wind_direction_10m,visibility';
 const MINUTE = 60000;
 const WEATHER_MS = 10 * MINUTE;
 const INDEX_MS = 5 * MINUTE;
@@ -85,7 +85,9 @@ async function fetchWeather() {
     const href = `${WEATHER_API}?latitude=${AT.lat}&longitude=${AT.lon}&current=${FIELDS}&timezone=auto`;
     const c = (await getJson(href)).current;
     state.weather = {
-      code: c.weather_code, cloudCover: c.cloud_cover ?? 0, precipitation: c.precipitation ?? 0,
+      code: c.weather_code,
+      cloudCover: SkyModel.seenCover(c.cloud_cover_low ?? 0, c.cloud_cover_mid ?? 0, c.cloud_cover_high ?? 0),
+      precipitation: c.precipitation ?? 0,
       snowfall: c.snowfall ?? 0, windKmh: c.wind_speed_10m ?? 0, windFrom: c.wind_direction_10m ?? 0,
       visibility: c.visibility ?? 50000,
     };

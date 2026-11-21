@@ -119,6 +119,17 @@ public class SkyModelTest {
     }
 
     @Test
+    public void thinHighCirrusIsNoOvercast() {
+        // 2026-11-21: low 35, mid 0, high 100; the airports reported few low clouds.
+        int seen = OpenMeteo.seenCover(35, 0, 100);
+        assertEquals(51, seen);
+        SkyModel.Effects veil = SkyModel.effects(weather(3, seen, 0, 0, 30000), 180);
+        assertFalse(veil.overcast);
+        assertEquals(100, OpenMeteo.seenCover(100, 0, 0));
+        assertEquals(25, OpenMeteo.seenCover(0, 0, 100));
+    }
+
+    @Test
     public void precipitationRaisesTheDropCount() {
         assertTrue(SkyModel.rainDrops(61, 5) > SkyModel.rainDrops(61, 0));
         assertEquals(0, SkyModel.rainDrops(3, 2));

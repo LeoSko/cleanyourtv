@@ -10,8 +10,13 @@ import java.io.IOException;
  * weather). The TV launcher's top bar reads its one-line summary from the same reading.
  */
 public final class OpenMeteo {
-    private static final String FIELDS = "temperature_2m,weather_code,is_day,cloud_cover,precipitation,rain,"
-            + "snowfall,wind_speed_10m,wind_direction_10m,visibility";
+    private static final String FIELDS = "temperature_2m,weather_code,is_day,cloud_cover_low,cloud_cover_mid,"
+            + "cloud_cover_high,precipitation,rain,snowfall,wind_speed_10m,wind_direction_10m,visibility";
+    /**
+     * Thin high cirrus lets the sun through and hardly greys the sky; Open-Meteo's total cover counts it in full,
+     * so a day with few low clouds under a cirrus veil read as overcast (FLEET-421).
+     */
+    static final double HIGH_CLOUD_WEIGHT = 0.25;
 
     /** One reading of the current values; units as Open-Meteo sends them (mm, cm, km/h, m, degrees). */
     public static final class Current {
@@ -55,9 +60,16 @@ public final class OpenMeteo {
                 + "&current=" + FIELDS + "&timezone=auto";
         JSONObject c = new JSONObject(Net.get(url)).getJSONObject("current");
         return new Current(c.getDouble("temperature_2m"), c.getInt("weather_code"), c.optInt("is_day", 1) == 1,
-                c.optInt("cloud_cover", 0), c.optDouble("precipitation", 0), c.optDouble("snowfall", 0),
+                seenCover(c.optDouble("cloud_cover_low", 0), c.optDouble("cloud_cover_mid", 0),
+                        c.optDouble("cloud_cover_high", 0)),
+                c.optDouble("precipitation", 0), c.optDouble("snowfall", 0),
                 c.optDouble("wind_speed_10m", 0), c.optDouble("wind_direction_10m", 0),
                 c.optDouble("visibility", 50_000));
+    }
+
+    /** The cloud cover the eye sees, percent, from the low, mid and high layer covers in percent. */
+    static int seenCover(double low, double mid, double high) {
+        return (int) Math.round(100 * (1 - (1 - low / 100) * (1 - mid / 100) * (1 - HIGH_CLOUD_WEIGHT * high / 100)));
     }
 
     /** "34.7030,33.0502" to {34.703, 33.0502}. */

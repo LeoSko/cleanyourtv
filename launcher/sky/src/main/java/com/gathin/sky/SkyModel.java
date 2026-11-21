@@ -170,7 +170,7 @@ public final class SkyModel {
         // The wind blows toward windFrom + 180; its part across the view moves the layer sideways.
         float windDx = (float) (w.windKmh / 3.6 * 0.15 * Ephemeris.sind(w.windFrom + 180 - facing));
         float fogStrength = fog ? (w.visibility < 1000 ? (float) Math.max(0.4, 1 - w.visibility / 1000.0) : 0.6f) : 0;
-        return new Effects(clouds, clouds >= 0.9f || code == 3, rainDrops(code, w.precipitation),
+        return new Effects(clouds, clouds >= 0.9f, rainDrops(code, w.precipitation),
                 snowFlakes(code, w.snowfall), fogStrength, storm, windDx);
     }
 

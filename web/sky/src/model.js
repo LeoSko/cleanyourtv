@@ -90,6 +90,15 @@ function snowFlakes(code, cm) {
   return Math.trunc(Math.min(350, Math.max(base, cm * 120)));
 }
 
+// Thin high cirrus lets the sun through and hardly greys the sky; Open-Meteo's total cover counts it in full,
+// so a day with few low clouds under a cirrus veil read as overcast (FLEET-421).
+const HIGH_CLOUD_WEIGHT = 0.25;
+
+// The cloud cover the eye sees, percent, from Open-Meteo's low, mid and high layer covers in percent.
+export function seenCover(low, mid, high) {
+  return 100 * (1 - (1 - low / 100) * (1 - mid / 100) * (1 - HIGH_CLOUD_WEIGHT * high / 100));
+}
+
 // The weather mapping for a view toward facing degrees; w is an Open-Meteo "current" reading.
 export function effects(w, facing) {
   const code = w.code;
@@ -99,7 +108,7 @@ export function effects(w, facing) {
   let fogStrength = 0;
   if (fog) fogStrength = w.visibility < 1000 ? Math.max(0.4, 1 - w.visibility / 1000) : 0.6;
   return {
-    clouds, overcast: clouds >= 0.9 || code === 3, rainDrops: rainDrops(code, w.precipitation),
+    clouds, overcast: clouds >= 0.9, rainDrops: rainDrops(code, w.precipitation),
     snowFlakes: snowFlakes(code, w.snowfall), fog: fogStrength, storm: code >= 95, windDx,
   };
 }
