@@ -45,17 +45,16 @@ PROMPTS = {
     " lamps only where the photograph already has them. Unlit nature stays dark."
     + KEEP,
 }
-# The wide (32:9) day picture for two side-by-side screens: the 16:9 day picture sits in the middle, and the
-# bands at its sides hold a mirror copy so blurred that only the layout of sky, land and water stays. A flat
-# grey band stays grey under this edit, and a less blurred mirror comes back as a mirror.
+# The wide (32:9) day picture for two side-by-side screens. The edit gets the 16:9 picture and a 32:9 output
+# size, and paints the sides itself. Given a 32:9 canvas with blurred sides instead, it handed the blur back
+# for every seed (FLEET-378).
 OUTPAINT = (
-    "Edit <Picture 1>. The left and right thirds are blurred. Repaint them as a sharp, natural continuation"
-    " of the same photograph, so the whole picture is one wide photograph taken with the same camera: the"
-    " same subject at the same size and distance, the same depth of field, light, colours and season, every"
-    " edge and surface running on without a seam. A close-up stays a close-up of more of the same subject;"
-    " a landscape runs on as the same land. Nothing that is not in the middle third. New shapes, not copies"
-    " or mirror images of the middle. Keep the middle third exactly as it is."
+    "Edit <Picture 1>. The same photograph as a much wider panorama, twice as wide: the whole of Picture 1 in"
+    " the middle at the same size, and the scene continued to the left and right as one natural wide"
+    " photograph with the same camera, light, colours and season. New shapes, not mirror images."
 )
+# The output size of the outpaint edit, 32:9 at about 1.2 MP; Real-ESRGAN brings it to two 4K screens.
+OUTPAINT_SIZE = (2048, 576)
 # The day variant of a photo taken at sunrise, sunset or night: otherwise the screens show it all day.
 # It names no sun at all, and so leaves out KEEP: any mention of the sun, even "no sun", paints one in.
 DAYLIGHT = (
@@ -166,9 +165,11 @@ class Comfy:
         seed: int,
         megapixels: float,
         size: tuple[int, int] | None = None,
+        out: tuple[int, int] | None = None,
     ) -> bytes:
-        """Runs one edit and returns the PNG bytes; with size, AI-upscaled to exactly that size."""
-        return self._run(graph(uploaded, prompt, seed, megapixels, size))
+        """Runs one edit and returns the PNG bytes; with size, AI-upscaled to exactly that size. With out,
+        the edit paints a picture of that size, else of the input's."""
+        return self._run(graph(uploaded, prompt, seed, megapixels, size, out))
 
     def upscale(self, uploaded: str, size: tuple[int, int]) -> bytes:
         """The uploaded picture AI-upscaled to exactly size, as PNG bytes; no edit."""
@@ -248,6 +249,7 @@ def graph(
     seed: int,
     megapixels: float,
     size: tuple[int, int] | None = None,
+    out: tuple[int, int] | None = None,
 ) -> dict:
     """The workflow of p-h3-image_edit.json without the prompt upsampler, in ComfyUI's API format.
 
@@ -273,8 +275,8 @@ def graph(
                 "vae": ["vae", 0],
                 "images.image_1": ["scale", 0],
                 "prompt": prompt,
-                "width": 0,
-                "height": 0,
+                "width": out[0] if out else 0,
+                "height": out[1] if out else 0,
             },
         },
         "noise": {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}},

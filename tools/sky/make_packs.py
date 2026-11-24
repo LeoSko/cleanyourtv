@@ -39,7 +39,7 @@ FULL = (3840, 2160)
 # Two 4K screens side by side (the PCs): the wide pack in <pid>/wide.
 WIDE = (7680, 2160)
 EDIT_MEGAPIXELS = 8.0
-# The wide outpaint runs smaller: at 8 MP the edit hands the blurred side bands back as they came.
+# The 16:9 input of the wide outpaint, scaled down: the 32:9 output size (comfy.OUTPAINT_SIZE) is set apart.
 OUTPAINT_MEGAPIXELS = 1.5
 # An edit that re-frames the scene ghosts in the blend; the night's own ECC sits near 0.55-0.6.
 MIN_ECC = 0.45
@@ -212,6 +212,7 @@ def make_wide(pid: str, server: comfy.Comfy) -> Path | None:
     if not (pack / "day.jpg").is_file():
         if gpu_yield():
             return None
+        # The alignment target: the 16:9 picture in the middle of a 32:9 frame, mirrored blur at its sides.
         canvas = Image.new("RGB", WIDE)
         for x, band in (
             (0, day16.crop((0, 0, left, day16.height))),
@@ -224,7 +225,7 @@ def make_wide(pid: str, server: comfy.Comfy) -> Path | None:
                 ImageOps.mirror(band).filter(ImageFilter.GaussianBlur(200)), (x, 0)
             )
         canvas.paste(day16, (left, 0))
-        canvas.save(pack / f"{pid}_outpaint.jpg", quality=95)
+        day16.save(pack / f"{pid}_outpaint.jpg", quality=95)
         uploaded = server.upload(pack / f"{pid}_outpaint.jpg")
         # The middle stays the sharp original; a soft edge 160 px wide hides the join.
         edge = Image.linear_gradient("L").rotate(90).resize((160, WIDE[1]))
@@ -242,6 +243,7 @@ def make_wide(pid: str, server: comfy.Comfy) -> Path | None:
                         2 + 10 * attempt,
                         OUTPAINT_MEGAPIXELS,
                         WIDE,
+                        comfy.OUTPAINT_SIZE,
                     )
                 )
             ).convert("RGB")
