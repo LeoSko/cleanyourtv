@@ -14,8 +14,7 @@ import java.util.Map;
  * remote send KEYCODE_TV for it, others (KTC and Kalley Realtek Google TV remotes) KEYCODE_TV_INPUT; on Google TV
  * the stock launcher handles both, so with the stock launcher disabled the button does nothing. Buttons listed in
  * input_key_keycodes (config.xml or a theme) open the input switcher the same way, and app_keys start an app (a
- * YouTube button that only the stock launcher answered). Volume up and down repeat in VolumeKeys while held.
- * Every other key passes through untouched.
+ * YouTube button that only the stock launcher answered). Every other key passes through untouched.
  * Opt-in: INPUT_KEY_SERVICE=1 build-and-install.sh (or -InputKeyService on Windows) enables it.
  */
 public class InputKeyService extends AccessibilityService {
@@ -25,12 +24,10 @@ public class InputKeyService extends AccessibilityService {
 
     private int[] inputKeycodes = new int[0];
     private Map<Integer, String> appKeys = Collections.emptyMap();
-    private VolumeKeys volume;
 
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
-        volume = new VolumeKeys(this);
         Bridge.start(this);
         // From config.xml or a theme's config.json; theme.sh rebinds this service after a push.
         Config config = Config.load(this);
@@ -51,7 +48,6 @@ public class InputKeyService extends AccessibilityService {
             Log.i(TAG, KeyEvent.keyCodeToString(event.getKeyCode()) + " (" + event.getKeyCode() + ") scan "
                     + event.getScanCode());
         }
-        if (volume != null && volume.onKeyEvent(event)) return true;
         String app = appKeys.get(event.getKeyCode());
         if (app == null && !isInputKey(event.getKeyCode())) return false;
         if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
