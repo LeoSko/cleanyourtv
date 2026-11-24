@@ -16,6 +16,7 @@
   "app_labels": [
     "org.smarttube.beta:YouTube"
   ],
+  "remote_broadcast": "com.hisense.KEY_EVENT",
   "settings_key_keycodes": [
     83
   ],

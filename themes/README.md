@@ -69,6 +69,7 @@ is ignored, and a file that doesn't parse is ignored as a whole, so a theme can 
 | `settings_key_keycodes` | list of keycodes | Remote buttons that open Settings, for `HomeKeyService` (TCL Google TV gear and VALERION remote: `[83]`) |
 | `settings_key_panel` | bool | Those buttons open a small quick settings panel (TV settings, Display, Network, Apps, Launcher settings) instead of the TV's Settings |
 | `input_key_keycodes` | list of keycodes | More remote buttons that open the input switcher, for `InputKeyService` (`KEYCODE_TV` and `KEYCODE_TV_INPUT` always do) |
+| `remote_broadcast` | string | The TV's own broadcast of each remote press (VisionMaster: `com.hisense.KEY_EVENT`). `settings_key_keycodes` and `app_keys` then come from it and the services filter no keys, so held keys such as volume repeat |
 | `app_keys` | list of strings | Remote buttons that open an app, as `"190:com.google.android.youtube.tv"` or `"KEYCODE_BUTTON_3:com.google.android.youtube.tv"`, or a Kodi folder as `"265:kodi:plugin://video.kino.pub/"`, for `InputKeyService` or `HomeKeyService` |
 
 ## Wallpapers

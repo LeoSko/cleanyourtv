@@ -80,6 +80,8 @@ final class Config {
     final List<String> appKeys;
     /** The Settings button opens the quick settings panel instead of the TV's Settings (settings_key_panel). */
     final boolean settingsKeyPanel;
+    /** The TV's own key broadcast for remote buttons instead of a key filter (remote_broadcast), or "". */
+    final String remoteBroadcast;
     /** Whether themes may show a wallpaper (config.json, wallpaper). */
     final boolean wallpaperEnabled;
     /** Full-screen picture behind the launcher, or null for the plain colour. */
@@ -123,8 +125,9 @@ final class Config {
                    Festival festival, int[] inputKeycodes, List<String> appKeys,
                    boolean networkName, String weatherLocation, String weatherApi, boolean dailyWallpaper, int skyFacing, boolean youtubeHistory,
                    int dockOpacity, boolean inputsButton, boolean networkButton, boolean settingsLabel,
-                   Map<String, String> appLabels) {
+                   Map<String, String> appLabels, String remoteBroadcast) {
         this.appLabels = Collections.unmodifiableMap(appLabels);
+        this.remoteBroadcast = remoteBroadcast;
         this.dockOpacity = dockOpacity;
         this.inputsButton = inputsButton;
         this.networkButton = networkButton;
@@ -237,7 +240,8 @@ final class Config {
                 Math.max(0, Math.min(100, v.integer(R.integer.dock_opacity, "dock_opacity", 0, 100))),
                 v.bool(R.bool.inputs_button, "inputs_button"), v.bool(R.bool.network_button, "network_button"),
                 v.bool(R.bool.settings_label, "settings_label"),
-                labelMap(json == null ? new ArrayList<>() : stringList(json, "app_labels", new ArrayList<>())));
+                labelMap(json == null ? new ArrayList<>() : stringList(json, "app_labels", new ArrayList<>())),
+                v.string(R.string.remote_broadcast, "remote_broadcast"));
     }
 
     /** A config.xml value, replaced by the theme's config.json key when the theme sets a valid one. */

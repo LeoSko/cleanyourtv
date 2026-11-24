@@ -33,6 +33,7 @@ public class InputKeyService extends AccessibilityService {
         Config config = Config.load(this);
         inputKeycodes = config.inputKeycodes;
         appKeys = RemoteKeys.parseAppKeys(config.appKeys);
+        KeyBroadcast.start(this, config);
     }
 
     private boolean isInputKey(int keyCode) {

@@ -1,6 +1,7 @@
 package com.gathin.tvhome;
 
 import android.accessibilityservice.AccessibilityService;
+import android.content.Context;
 import android.content.Intent;
 import android.provider.Settings;
 import android.view.KeyEvent;
@@ -36,6 +37,7 @@ public class HomeKeyService extends AccessibilityService {
         settingsKeycodes = config.settingsKeycodes;
         settingsPanel = config.settingsKeyPanel;
         appKeys = RemoteKeys.parseAppKeys(config.appKeys);
+        KeyBroadcast.start(this, config);
     }
 
     private boolean isSettingsKey(KeyEvent event) {
@@ -49,11 +51,7 @@ public class HomeKeyService extends AccessibilityService {
     protected boolean onKeyEvent(KeyEvent event) {
         // The stock launcher handled the remote's Settings button; with it disabled the button does nothing.
         if (isSettingsKey(event)) {
-            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
-                Intent open = settingsPanel ? new Intent(this, QuickSettingsActivity.class)
-                        : new Intent(Settings.ACTION_SETTINGS);
-                startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            }
+            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) openSettings(this, settingsPanel);
             return true;
         }
         String app = appKeys.get(event.getKeyCode());
@@ -70,6 +68,12 @@ public class HomeKeyService extends AccessibilityService {
             startActivity(home);
         }
         return true;
+    }
+
+    /** The quick settings panel or the TV's Settings, for the remote's Settings button. */
+    static void openSettings(Context ctx, boolean panel) {
+        Intent open = panel ? new Intent(ctx, QuickSettingsActivity.class) : new Intent(Settings.ACTION_SETTINGS);
+        ctx.startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
     @Override

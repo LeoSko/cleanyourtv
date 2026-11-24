@@ -25,6 +25,8 @@ final class SettingsMenu {
     /** config settings_key_keycodes / settings_key_panel, so the Settings button works on Home without HomeKeyService. */
     private final int[] keycodes;
     private final boolean keyPanel;
+    /** remote_broadcast set: KeyBroadcast opens Settings for this key, so Home only consumes it. */
+    private final boolean keyBroadcast;
     private final boolean dockRow;
     private final DailyWallpaper dailyWallpaper;
     private final ModuleCards cards;
@@ -45,6 +47,7 @@ final class SettingsMenu {
         this.density = density;
         keycodes = cfg.settingsKeycodes;
         keyPanel = cfg.settingsKeyPanel;
+        keyBroadcast = !cfg.remoteBroadcast.isEmpty();
         dockRow = cfg.dockRow;
         pill = activity.findViewById(R.id.btnSettings);
         pill.setOnClickListener(v -> Launch.open(activity, Launch.systemIntent(activity, Settings.ACTION_SETTINGS)));
@@ -67,7 +70,7 @@ final class SettingsMenu {
     boolean handleKey(KeyEvent event) {
         for (int code : keycodes) {
             if (event.getKeyCode() != code) continue;
-            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
+            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled() && !keyBroadcast) {
                 Launch.open(activity, keyPanel ? new Intent(activity, QuickSettingsActivity.class)
                         : Launch.systemIntent(activity, Settings.ACTION_SETTINGS));
             }
