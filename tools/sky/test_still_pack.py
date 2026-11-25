@@ -34,3 +34,26 @@ def test_a_still_pack_gets_graded_variants_of_the_photo(tmp_path, monkeypatch):
         assert np.corrcoef(variant.mean(-1).ravel(), photo.mean(-1).ravel())[0, 1] > 0.9
     night = np.asarray(Image.open(tmp_path / "night_4k.jpg"), float).mean()
     assert night < 0.6 * photo.mean()
+
+
+def test_the_still_decision_holds_when_a_later_mask_reads_over_the_line(tmp_path, monkeypatch):
+    # FLEET-372: DiwaliLamps read under 2 % sky on one run and over it on the next
+    day = Image.new("RGB", (384, 216), "gray")
+    masks = iter([np.zeros((54, 96), np.uint8), np.full((54, 96), 255, np.uint8)])
+    monkeypatch.setattr(make_packs.layers, "sky_mask", lambda _image: next(masks))
+    monkeypatch.setattr(make_packs.layers, "depth_map", lambda _image, sky: sky)
+    make_packs.finish(tmp_path, day, "", None)
+    first = json.loads((tmp_path / "scene.json").read_text())
+    make_packs.finish(tmp_path, day, "", None)  # server None: an AI edit would fail here
+    second = json.loads((tmp_path / "scene.json").read_text())
+    assert (first["still"], second["still"], second["rev"]) == (True, True, 2), (first, second)
+
+
+def test_a_pack_with_sky_records_that_it_is_not_still(tmp_path, monkeypatch):
+    day = Image.new("RGB", (384, 216), "gray")
+    for name in make_packs.GRADE:
+        Image.new("RGB", day.size, "red").save(tmp_path / f"{name}.jpg")
+    monkeypatch.setattr(make_packs.layers, "sky_mask", lambda _image: np.full((54, 96), 255, np.uint8))
+    monkeypatch.setattr(make_packs.layers, "depth_map", lambda _image, sky: sky)
+    make_packs.finish(tmp_path, day, "", None)
+    assert json.loads((tmp_path / "scene.json").read_text())["still"] is False

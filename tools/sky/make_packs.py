@@ -231,7 +231,11 @@ def finish(
     graded: every variant is the photo in the light of its time, as on a still pack, with no AI edit."""
     day = np.asarray(day_image)
     sky = layers.sky_mask(day_image)
-    still = float(sky.mean()) / 255 < MIN_SKY
+    old = pack / "scene.json"
+    prev = json.loads(old.read_text()) if old.is_file() else {}
+    # The first run decides still once per pack: near MIN_SKY the mask of one run (GPU) read under it and
+    # the next (CPU) over it, and each flip repainted the variants (FLEET-372).
+    still = prev.get("still", float(sky.mean()) / 255 < MIN_SKY)
     for seed, (name, prompt) in enumerate(comfy.PROMPTS.items(), start=1):
         # A still pack drops the AI variants an earlier run made.
         if still or graded:
@@ -252,12 +256,15 @@ def finish(
         save_jpg(pack, name, aligned)
     Image.fromarray(sky).save(pack / "sky.png")
     Image.fromarray(layers.depth_map(day_image, sky)).save(pack / "depth.png")
-    old = pack / "scene.json"
-    rev = json.loads(old.read_text())["rev"] + 1 if old.is_file() else 1
+    rev = prev.get("rev", 0) + 1
     old.write_text(
         json.dumps(
-            {"id": pack.name, "rev": rev, "horizon": round(layers.horizon(sky), 4)}
-            | ({"still": True} if still else {})
+            {
+                "id": pack.name,
+                "rev": rev,
+                "horizon": round(layers.horizon(sky), 4),
+                "still": still,
+            }
         )
     )
     return pack
@@ -347,7 +354,9 @@ def quick_pack(pid: str, image: Image.Image) -> Path:
     (pack / "wide").mkdir(parents=True, exist_ok=True)
     save_jpg(pack, "day", np.asarray(image))
     cut = (image.height - image.width * WIDE[1] // WIDE[0]) // 2
-    band = image.crop((0, cut, image.width, image.height - cut)).resize(WIDE, Image.LANCZOS)
+    band = image.crop((0, cut, image.width, image.height - cut)).resize(
+        WIDE, Image.LANCZOS
+    )
     save_jpg(pack / "wide", "day", np.asarray(band))
     layers.CPU = True
     try:
@@ -396,7 +405,10 @@ def main():
                 pack = quick_pack(pid, source_image(pid, url))
                 publish_scene(pack)
                 if not args.no_upload:
-                    print(f"{pid}: published quick rev {upload(pack, list(bing))}", flush=True)
+                    print(
+                        f"{pid}: published quick rev {upload(pack, list(bing))}",
+                        flush=True,
+                    )
         return
     if new:
         todo = new
