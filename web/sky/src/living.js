@@ -8,6 +8,9 @@ import { layer } from './model.js';
 export const PATH = { tx: 47, ty: 71, phase: 1.3, ax: 0.008, ay: 0.004 };
 // The picture's clouds: speed at the top of the sky in widths per second, and the flow period in seconds.
 export const FLOW = { speed: 0.0015, period: 10 };
+// The most the motion's clock moves in one frame, in milliseconds: a late frame on a busy GPU slows the motion,
+// it never jumps it.
+export const MAX_STEP_MS = 100;
 
 // The camera offset m(t) at seconds t.
 export function path(t) {
@@ -199,6 +202,8 @@ export class Living {
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     this.pack = null;
     this.ready = false;
+    this.clock = 0;
+    this.last = 0;
   }
 
   upload(name, source) {
@@ -245,7 +250,9 @@ export class Living {
 
   // Draws the frame at now (milliseconds) into this.canvas; windDx gives the flow's direction.
   render(frame, now, windDx) {
-    const gl = this.gl, t = now / 1000, [mx, my] = path(t);
+    if (this.last) this.clock += Math.max(0, Math.min(MAX_STEP_MS, now - this.last));
+    this.last = now;
+    const gl = this.gl, t = this.clock / 1000, [mx, my] = path(t);
     const cut = frame.cut;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.uniform4f(this.at.cut, cut[0], cut[1], cut[2], cut[3]);

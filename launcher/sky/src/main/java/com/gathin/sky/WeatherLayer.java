@@ -101,7 +101,7 @@ final class WeatherLayer {
 
     /** Draws one frame at {@code now} (uptime milliseconds). */
     void draw(Canvas canvas, SkyFrame frame, long now) {
-        float dt = lastFrame == 0 ? 0 : Math.min(0.25f, (now - lastFrame) / 1000f);
+        float dt = lastFrame == 0 ? 0 : Math.min(SkyMotion.MAX_STEP_MS / 1000f, (now - lastFrame) / 1000f);
         lastFrame = now;
         float u = frame.projection.scale / ONE_PX_SCALE;
         dst.set(0, 0, frame.width, frame.height);

@@ -5,6 +5,7 @@ import { unit } from './bodies.js';
 import { layer, radial, seeded } from './model.js';
 import { RainLayer, tinted } from './rain.js';
 import { GlassDrops } from './glass.js';
+import { MAX_STEP_MS } from './living.js';
 
 const MAX_PARTICLES = 350;
 
@@ -208,7 +209,7 @@ export class WeatherLayer {
 
   draw(ctx, frame, now) {
     const fx = this.fx;
-    const dt = this.lastFrame === 0 ? 0 : Math.min(0.25, (now - this.lastFrame) / 1000);
+    const dt = this.lastFrame === 0 ? 0 : Math.min(MAX_STEP_MS / 1000, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
     const u = unit(frame.projection);
     if (fx.fog > 0) this.drawFog(ctx, frame, now);

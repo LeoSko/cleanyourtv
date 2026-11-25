@@ -15,6 +15,17 @@ package com.gathin.sky;
 final class SkyMotion {
     /** The erosion of the sky in {@link #flowMask}, in map pixels. */
     static final int ERODE = 3;
+    /** The most the motion's clock moves in one frame, in milliseconds: a late frame slows it, never jumps it. */
+    static final long MAX_STEP_MS = 100;
+
+    /** The motion's own clock and the uptime of the frame before, in milliseconds. */
+    private long clock;
+    private long last;
+
+    /** The motion clock after a frame at {@code now}: it follows the real time, by at most {@link #MAX_STEP_MS}. */
+    static long steady(long clock, long last, long now) {
+        return last == 0 ? clock : clock + Math.max(0, Math.min(MAX_STEP_MS, now - last));
+    }
 
     /** Grid cells on the long and on the short side of the surface. */
     private static final int LONG_CELLS = 96;
@@ -81,8 +92,10 @@ final class SkyMotion {
 
     /** Fills the meshes for {@code uptime}; {@code dir} is +1 or -1, the way the wind carries the clouds. */
     void update(long uptime, float dir) {
-        float mx = pathX(uptime);
-        float my = pathY(uptime);
+        clock = steady(clock, last, uptime);
+        last = uptime;
+        float mx = pathX(clock);
+        float my = pathY(clock);
         float ax = AMP_X;
         float ay = AMP_Y * width / height;
         for (int j = 0; j <= rows; j++) {
@@ -94,8 +107,8 @@ final class SkyMotion {
             }
         }
         float seconds = FLOW_MS / 1000f;
-        shear(flowA, phase(uptime, 0) * seconds, dir);
-        float b = phase(uptime, 1);
+        shear(flowA, phase(clock, 0) * seconds, dir);
+        float b = phase(clock, 1);
         shear(flowB, b * seconds, dir);
         weightB = weight(b);
     }

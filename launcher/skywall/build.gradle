@@ -18,8 +18,8 @@ android {
         applicationId 'com.gathin.skywall'
         minSdk 26
         targetSdk 34
-        versionCode 15
-        versionName "1.14"
+        versionCode 16
+        versionName "1.15"
         resValue 'string', 'bridge_url', localProps.getProperty('tv.bridge.url', '')
         resValue 'string', 'bridge_token', localProps.getProperty('sky.phone.token', '')
     }

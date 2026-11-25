@@ -76,6 +76,7 @@ public class SkyMotionTest {
     public void theMeshesMoveOnlyWhatTheyShould() {
         // Sky over the top half, near land under it; the depth reads the nearest value of the vertex's cell.
         SkyMotion motion = new SkyMotion(1920, 1080, 540, (x, y, rx, ry) -> y + ry > 540 ? 1 : 0);
+        // The first frame starts the motion clock at 0.
         motion.update(5_000, 1);
         int cols = motion.cols;
         int rows = motion.rows;
@@ -93,13 +94,21 @@ public class SkyMotionTest {
         assertTrue(Math.abs(motion.camera[2 * rim] - 20 * cellW) > 1);
         // The flow: the top row shifts by its speed times the phase, the horizon row not, the upwind edge stays.
         assertEquals(540, motion.flowHeight);
-        float shiftA = 0.0015f * 1920 * SkyMotion.phase(5_000, 0) * 10;
+        float shiftA = 0.0015f * 1920 * SkyMotion.phase(0, 0) * 10;
         assertEquals(cellW + shiftA, motion.flowA[2], 1e-3);
         assertEquals(0, motion.flowA[0], 1e-6);
         int horizon = rows * (cols + 1) + 1;
         assertEquals(cellW, motion.flowB[2 * horizon], 1e-3);
-        assertEquals(SkyMotion.weight(SkyMotion.phase(5_000, 1)), motion.weightB, 1e-6);
+        assertEquals(SkyMotion.weight(SkyMotion.phase(0, 1)), motion.weightB, 1e-6);
         // A portrait surface puts the long side of the grid upright.
         assertEquals(54, new SkyMotion(1080, 2340, 900, (x, y, rx, ry) -> 0).cols);
+    }
+
+    @Test
+    public void aLateFrameSlowsTheMotionAndNeverJumpsIt() {
+        assertEquals(0, SkyMotion.steady(0, 0, 5_000));
+        assertEquals(1_066, SkyMotion.steady(1_000, 10_000, 10_066));
+        assertEquals(1_000 + SkyMotion.MAX_STEP_MS, SkyMotion.steady(1_000, 10_000, 12_000));
+        assertEquals(1_000, SkyMotion.steady(1_000, 10_000, 9_000));
     }
 }
