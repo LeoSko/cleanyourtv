@@ -820,6 +820,187 @@ function draw(ctx, shine, now) {
 return { FRAME_MS, build, occlude, GRID, clearAtSun, draw };
 })();
 
+const m_living = (() => {
+// The motion of the picture (docs/live-sky.md, Motion): a slow camera drift with depth parallax and the photo's
+// clouds flowing with the wind, drawn by WebGL from the minute's picture. The sky has depth 0, so the bodies stay
+// at their real positions; they are cut by the moved sky mask, so they stay behind the hills.
+
+// The camera path: periods in seconds and the amplitude in uv units (y is scaled by W / H at draw time).
+const PATH = { tx: 47, ty: 71, phase: 1.3, ax: 0.008, ay: 0.004 };
+// The picture's clouds: speed at the top of the sky in widths per second, and the flow period in seconds.
+const FLOW = { speed: 0.0015, period: 10 };
+
+// The camera offset m(t) at seconds t.
+function path(t) {
+  return [Math.sin(2 * Math.PI * t / PATH.tx), Math.sin(2 * Math.PI * t / PATH.ty + PATH.phase)];
+}
+
+const VERTEX = `
+attribute vec2 corner;
+varying vec2 uv;
+void main() {
+  uv = corner;
+  gl_Position = vec4(corner.x * 2.0 - 1.0, 1.0 - corner.y * 2.0, 0.0, 1.0);
+}`;
+
+const FRAGMENT = `
+precision highp float;
+uniform sampler2D base, bodies, sky, depth;
+uniform vec4 cut;
+uniform vec2 amp, offset;
+uniform float horizon, phase, flow;
+varying vec2 uv;
+
+vec2 mask(vec2 p) { return mix(cut.xy, cut.zw, p); }
+
+float clear(vec2 p) { return smoothstep(0.9, 1.0, texture2D(sky, mask(p)).r); }
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+// Smooth value noise, 0 to 1.
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), f.x), f.y);
+}
+
+void main() {
+  // The source point s of this pixel, with the depth read at s.
+  vec2 s = uv;
+  for (int i = 0; i < 4; i++) {
+    float d = texture2D(depth, mask(s)).r;
+    s = 0.5 + (uv - 0.5) * (1.0 - 2.0 * amp * d) + amp * offset * d;
+  }
+  float open = texture2D(sky, mask(s)).r;
+  vec3 color = texture2D(base, s).rgb;
+  if (open > 0.004) {
+    // Two phases of the flow; a sample that lands on the land gives way to the still picture.
+    float v = flow * max(0.0, horizon - s.y) / horizon;
+    float o = noise(s * vec2(3.0, 2.0));
+    float p0 = fract(phase + o), p1 = fract(phase + o + 0.5);
+    float w0 = 1.0 - abs(1.0 - 2.0 * p0);
+    vec2 a = s - vec2(v * p0, 0.0), b = s - vec2(v * p1, 0.0);
+    // Only clear sky moves and only clear sky is read: the soft rim of the mask holds land colour.
+    float ka = w0 * clear(a), kb = (1.0 - w0) * clear(b);
+    vec3 moved = texture2D(base, a).rgb * ka + texture2D(base, b).rgb * kb + color * (1.0 - ka - kb);
+    color = mix(color, moved, smoothstep(0.85, 1.0, open));
+  }
+  vec4 lit = texture2D(bodies, uv);
+  gl_FragColor = vec4(color * (1.0 - lit.a * open) + lit.rgb * open, 1.0);
+}`;
+
+function compile(gl, type, source) {
+  const shader = gl.createShader(type);
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+  return shader;
+}
+
+class Living {
+  // Null when the browser has no WebGL: the page then shows the still picture.
+  static create() {
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl', { alpha: false, antialias: false, premultipliedAlpha: true });
+    if (!gl) return null;
+    try {
+      return new Living(canvas, gl);
+    } catch (e) {
+      console.warn('living', e);
+      return null;
+    }
+  }
+
+  constructor(canvas, gl) {
+    this.canvas = canvas;
+    this.gl = gl;
+    const program = gl.createProgram();
+    gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX));
+    gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAGMENT));
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+    gl.useProgram(program);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+    const corner = gl.getAttribLocation(program, 'corner');
+    gl.enableVertexAttribArray(corner);
+    gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
+    this.at = {};
+    for (const name of ['cut', 'amp', 'offset', 'horizon', 'phase', 'flow']) {
+      this.at[name] = gl.getUniformLocation(program, name);
+    }
+    this.textures = {};
+    ['base', 'bodies', 'sky', 'depth'].forEach((name, unit) => {
+      gl.uniform1i(gl.getUniformLocation(program, name), unit);
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      const texture = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      // Pictures of any size: no mipmaps, clamped edges (WebGL 1 shows a non-power-of-two texture black otherwise).
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      this.textures[name] = { unit, texture };
+    });
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    this.pack = null;
+    this.ready = false;
+  }
+
+  upload(name, source) {
+    const gl = this.gl, t = this.textures[name];
+    gl.activeTexture(gl.TEXTURE0 + t.unit);
+    gl.bindTexture(gl.TEXTURE_2D, t.texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+  }
+
+  // The masks of a frame's pack, once per pack; the depth is blurred so the edges of near land do not tear.
+  masks(frame) {
+    if (this.pack === frame.pack) return;
+    this.pack = frame.pack;
+    const { sky, depth } = frame.pack;
+    this.upload('sky', sky);
+    const soft = document.createElement('canvas');
+    soft.width = depth.naturalWidth;
+    soft.height = depth.naturalHeight;
+    const s = soft.getContext('2d');
+    s.filter = 'blur(1.5px)';
+    s.drawImage(depth, 0, 0);
+    this.upload('depth', soft);
+  }
+
+  // The minute's picture without the bodies, and the bodies (glow, sun, moon, planets) on their own layer.
+  set(frame, base, bodies) {
+    this.masks(frame);
+    if (this.canvas.width !== frame.width || this.canvas.height !== frame.height) {
+      this.canvas.width = frame.width;
+      this.canvas.height = frame.height;
+    }
+    this.upload('base', base);
+    this.upload('bodies', bodies);
+    this.ready = true;
+  }
+
+  // Draws the frame at now (milliseconds) into this.canvas; windDx gives the flow's direction.
+  render(frame, now, windDx) {
+    const gl = this.gl, t = now / 1000, [mx, my] = path(t);
+    const cut = frame.cut;
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.uniform4f(this.at.cut, cut[0], cut[1], cut[2], cut[3]);
+    gl.uniform2f(this.at.amp, PATH.ax, PATH.ay * frame.width / frame.height);
+    gl.uniform2f(this.at.offset, mx, my);
+    gl.uniform1f(this.at.horizon, Math.max(0.05, frame.projection.horizonY / frame.height));
+    gl.uniform1f(this.at.phase, (t / FLOW.period) % 1);
+    // The shift over one period, in uv units: speed x period, toward the wind.
+    gl.uniform1f(this.at.flow, (windDx < 0 ? -1 : 1) * FLOW.speed * FLOW.period);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    return this.canvas;
+  }
+}
+
+return { PATH, FLOW, path, Living };
+})();
+
 const m_frame = (() => {
 // The static part of the live sky, composed once a minute: a port of SkyMask.java and SkyFrame.java.
 const Ephemeris = m_ephemeris;
@@ -921,14 +1102,16 @@ class SkyFrame {
     ellipse(ctx, { x: far, y: y - 9 * s, rx: 110 * s, ry: 8 * s }, Twilight.BELT, glow.belt * 0.4);
   }
 
-  // The bodies on the half-size layer, cut by the sky mask, then stretched over the frame.
-  drawBodies(ctx, place, light, fx) {
+  // The bodies on the half-size layer, cut by the sky mask, then stretched over the frame. living (optional)
+  // takes the picture before the bodies and the uncut bodies layer, to move the picture under them.
+  drawBodies(ctx, place, light, fx, living) {
     const o = this.overlay.ctx, w = this.overlay.canvas.width, h = this.overlay.canvas.height;
     o.setTransform(1, 0, 0, 1, 0, 0);
     o.clearRect(0, 0, w, h);
     o.setTransform(w / this.width, 0, 0, h / this.height, 0, 0);
     this.drawGlow(o, light.sun, light.glow);
     SkyBodies.draw(o, this.projection, place, fx, SunRays.clearAtSun(light.shine));
+    if (living) living.set(this, ctx.canvas, this.overlay.canvas);
     o.globalCompositeOperation = 'destination-in';
     this.sky.draw(o, this.width, this.height);
     o.globalCompositeOperation = 'source-over';
@@ -936,7 +1119,7 @@ class SkyFrame {
   }
 
   // The frame at millis into the buffer not on screen: {canvas, stars, sun, glow, blend}.
-  async compose(millis, at, fx) {
+  async compose(millis, at, fx, living) {
     const place = { jd: Ephemeris.julianDay(millis), lat: at.lat, lon: at.lon };
     const sun = Ephemeris.horizontal(Ephemeris.sun(place.jd), place.jd, at.lat, at.lon);
     const glow = Twilight.at(sun.alt, fx);
@@ -957,7 +1140,7 @@ class SkyFrame {
     const x = this.projection.x(sun.az), y = this.projection.y(sun.alt);
     const disc = x >= 0 && x < this.width && y >= 0 && this.sky.at(x, y, this.width, this.height) > 0.5;
     const shine = SunRays.build(canvas, this, sun, fx, disc);
-    this.drawBodies(ctx, place, { sun, glow, shine }, fx);
+    this.drawBodies(ctx, place, { sun, glow, shine }, fx, living);
     const stars = SkyBodies.stars(this.projection, place, sun.alt, fx, this.sky);
     this.back = 1 - this.back;
     return { canvas, stars, sun, glow, blend, shine };
@@ -1317,6 +1500,12 @@ const MAX_PARTICLES = 350;
 // Soft blobs on a 512x256 texture that wraps left to right, so the tiles join without a seam.
 // The cloud layer's opacity per unit of cover: more turns the blue gaps grey (FLEET-362).
 const CLOUD_OPACITY = 0.6;
+// Two cloud layers (docs/live-sky.md, Weather clouds): rows as fractions of the horizon line, the tile width as a
+// fraction of the surface width, speed as a share of the wind drift, opacity as a share of the cover's.
+const CLOUD_LAYERS = [
+  { top: 0.35, bottom: 1.05, tile: 0.45, speed: 0.45, alpha: 0.55 },
+  { top: 0, bottom: 0.8, tile: 1.1, speed: 1.5, alpha: 0.55 },
+];
 
 function cloudTexture() {
   const { canvas, ctx } = layer(512, 256);
@@ -1389,7 +1578,7 @@ class WeatherLayer {
     this.cloudLayer = null;
     this.cloudAlpha = null;
     this.lastFrame = 0;
-    this.cloudOffset = 0;
+    this.cloudOffsets = CLOUD_LAYERS.map(() => 0);
   }
 
   respawn(f, frame, y) {
@@ -1421,31 +1610,32 @@ class WeatherLayer {
   cover(frame, w, h) {
     if (this.fx.clouds <= 0.05 || !this.cloudAlpha) return null;
     const { width, height, projection: p } = frame;
-    const band = Math.max(1, Math.min(height, p.horizonY * 1.05));
-    const tile = width * 0.8;
     const opacity = this.fx.clouds * CLOUD_OPACITY;
     const out = new Float32Array(w * h);
-    for (let y = 0; y < h; y++) {
-      const sy = (y + 0.5) * height / h;
-      if (sy >= band) break;
-      const v = Math.min(255, Math.floor(sy / band * 256));
-      for (let x = 0; x < w; x++) {
-        const t = ((((x + 0.5) * width / w - this.cloudOffset) % tile) + tile) % tile;
-        const u = Math.min(511, Math.floor(t / tile * 512));
-        out[y * w + x] = this.cloudAlpha[(v * 512 + u) * 4 + 3] / 255 * opacity;
+    CLOUD_LAYERS.forEach((cloud, i) => {
+      const top = cloud.top * p.horizonY, band = Math.max(1, Math.min(height, cloud.bottom * p.horizonY) - top);
+      const tile = width * cloud.tile, offset = this.cloudOffsets[i];
+      for (let y = 0; y < h; y++) {
+        const sy = (y + 0.5) * height / h - top;
+        if (sy < 0) continue;
+        if (sy >= band) break;
+        const v = Math.min(255, Math.floor(sy / band * 256));
+        for (let x = 0; x < w; x++) {
+          const t = ((((x + 0.5) * width / w - offset) % tile) + tile) % tile;
+          const u = Math.min(511, Math.floor(t / tile * 512));
+          const a = this.cloudAlpha[(v * 512 + u) * 4 + 3] / 255 * opacity * cloud.alpha;
+          out[y * w + x] = 1 - (1 - out[y * w + x]) * (1 - a);
+        }
       }
-    }
+    });
     return out;
   }
 
-  // The cloud texture tiled across the sky above the horizon, sliding with the wind; half resolution.
+  // The cloud texture in two layers above the horizon, each sliding with the wind at its own speed; half resolution.
   drawClouds(ctx, frame, dt, u) {
     const { width, height, projection: p } = frame;
-    const band = Math.max(1, Math.min(height, p.horizonY * 1.05));
-    const tile = width * 0.8;
     // At least a slow drift: a dead-still cloud reads as part of the picture.
     const drift = this.fx.windDx === 0 ? 2 * u : this.fx.windDx * p.scale;
-    this.cloudOffset = (((this.cloudOffset + drift * dt) % tile) + tile) % tile;
     if (!this.cloudLayer || this.cloudLayer.canvas.width !== Math.round(width / 2)) {
       this.cloudLayer = layer(width / 2, height / 2);
     }
@@ -1456,12 +1646,18 @@ class WeatherLayer {
     // One repeating pattern, not copies side by side: on the GPU the join of two copies at a fractional x
     // showed as a thin line that slid across the sky with the wind (FLEET-402).
     const clouds = c.createPattern(this.clouds, 'repeat-x');
-    clouds.setTransform(new DOMMatrix().translate(this.cloudOffset, 0)
-      .scale(tile / this.clouds.width, band / this.clouds.height));
-    c.globalAlpha = this.fx.clouds * CLOUD_OPACITY;
-    c.fillStyle = clouds;
-    c.fillRect(0, 0, width, band);
+    CLOUD_LAYERS.forEach((cloud, i) => {
+      const top = cloud.top * p.horizonY, band = Math.max(1, Math.min(height, cloud.bottom * p.horizonY) - top);
+      const tile = width * cloud.tile;
+      this.cloudOffsets[i] = (((this.cloudOffsets[i] + drift * cloud.speed * dt) % tile) + tile) % tile;
+      clouds.setTransform(new DOMMatrix().translate(this.cloudOffsets[i], top)
+        .scale(tile / this.clouds.width, band / this.clouds.height));
+      c.globalAlpha = this.fx.clouds * CLOUD_OPACITY * cloud.alpha;
+      c.fillStyle = clouds;
+      c.fillRect(0, top, width, band);
+    });
     c.globalAlpha = 1;
+    const band = Math.max(1, Math.min(height, p.horizonY * 1.05));
     for (const g of this.cloudLights) {
       c.globalCompositeOperation = g.op;
       c.fillStyle = radial(c, g.x, g.y, g.r, g.color, [[0, g.alpha], [1, 0]]);
@@ -1542,6 +1738,7 @@ const { layer } = m_model;
 const { SkyFrame } = m_frame;
 const { WeatherLayer } = m_weather;
 const SunRays = m_rays;
+const { Living } = m_living;
 
 const query = new URLSearchParams(location.search);
 const number = (name, fallback) => {
@@ -1568,6 +1765,8 @@ const WEATHER_MS = 10 * MINUTE;
 const INDEX_MS = 5 * MINUTE;
 const CURRENT_MS = 30000;
 const FADE_MS = 1500;
+// The moving picture's frame time: 20 frames a second (docs/live-sky.md, Frame rate).
+const MOTION_MS = 50;
 // The reading an override edits when no real one came in yet.
 const MILD = { code: 0, cloudCover: 0, precipitation: 0, snowfall: 0, windKmh: 0, windFrom: 0, visibility: 50000 };
 
@@ -1575,6 +1774,8 @@ const MILD = { code: 0, cloudCover: 0, precipitation: 0, snowfall: 0, windKmh: 0
 const api = new URL('../', location.href);
 const url = (path, extra = '') => `${new URL(path, api)}?token=${encodeURIComponent(TOKEN)}${extra}`;
 const weatherLayer = new WeatherLayer();
+// The moving picture (WebGL); without it the page shows the minute's still.
+const living = Living.create();
 const state = {
   revs: {}, order: [], wantedId: '', pack: null, frame: null, shown: null, fade: null,
   weather: null, weatherAt: 0, indexAt: 0, currentAt: 0, raysAt: 0,
@@ -1709,7 +1910,7 @@ async function compose() {
     if (frame) {
       const reading = shownWeather();
       const fx = reading ? SkyModel.effects(reading, FACING) : SkyModel.CALM;
-      const result = await frame.compose(FIXED_TIME || Date.now(), AT, fx);
+      const result = await frame.compose(FIXED_TIME || Date.now(), AT, fx, living);
       weatherLayer.set(fx, frame, result, ctx);
       show(frame, result);
     }
@@ -1740,7 +1941,8 @@ function draw() {
   const { shown, frame } = state;
   if (!shown) return;
   const now = performance.now();
-  ctx.drawImage(shown.canvas, 0, 0);
+  const moving = living && living.ready;
+  ctx.drawImage(moving ? living.render(frame, now, weatherLayer.fx.windDx) : shown.canvas, 0, 0);
   SkyBodies.twinkle(ctx, shown.stars, now);
   weatherLayer.draw(ctx, frame, now);
   const shine = SHINE && shown.shine;
@@ -1755,6 +1957,7 @@ function draw() {
   }
   if (state.fade) drawFade(now);
   let delay = state.fade ? 16 : weatherLayer.frameDelay(shown.stars.length > 0);
+  if (moving) delay = delay === 0 ? MOTION_MS : Math.min(delay, MOTION_MS);
   if (shine) delay = delay === 0 ? SunRays.FRAME_MS : Math.min(delay, SunRays.FRAME_MS);
   if (delay > 0) state.timer = setTimeout(wake, delay);
 }

@@ -11,6 +11,12 @@ const MAX_PARTICLES = 350;
 // Soft blobs on a 512x256 texture that wraps left to right, so the tiles join without a seam.
 // The cloud layer's opacity per unit of cover: more turns the blue gaps grey (FLEET-362).
 const CLOUD_OPACITY = 0.6;
+// Two cloud layers (docs/live-sky.md, Weather clouds): rows as fractions of the horizon line, the tile width as a
+// fraction of the surface width, speed as a share of the wind drift, opacity as a share of the cover's.
+const CLOUD_LAYERS = [
+  { top: 0.35, bottom: 1.05, tile: 0.45, speed: 0.45, alpha: 0.55 },
+  { top: 0, bottom: 0.8, tile: 1.1, speed: 1.5, alpha: 0.55 },
+];
 
 function cloudTexture() {
   const { canvas, ctx } = layer(512, 256);
@@ -83,7 +89,7 @@ export class WeatherLayer {
     this.cloudLayer = null;
     this.cloudAlpha = null;
     this.lastFrame = 0;
-    this.cloudOffset = 0;
+    this.cloudOffsets = CLOUD_LAYERS.map(() => 0);
   }
 
   respawn(f, frame, y) {
@@ -115,31 +121,32 @@ export class WeatherLayer {
   cover(frame, w, h) {
     if (this.fx.clouds <= 0.05 || !this.cloudAlpha) return null;
     const { width, height, projection: p } = frame;
-    const band = Math.max(1, Math.min(height, p.horizonY * 1.05));
-    const tile = width * 0.8;
     const opacity = this.fx.clouds * CLOUD_OPACITY;
     const out = new Float32Array(w * h);
-    for (let y = 0; y < h; y++) {
-      const sy = (y + 0.5) * height / h;
-      if (sy >= band) break;
-      const v = Math.min(255, Math.floor(sy / band * 256));
-      for (let x = 0; x < w; x++) {
-        const t = ((((x + 0.5) * width / w - this.cloudOffset) % tile) + tile) % tile;
-        const u = Math.min(511, Math.floor(t / tile * 512));
-        out[y * w + x] = this.cloudAlpha[(v * 512 + u) * 4 + 3] / 255 * opacity;
+    CLOUD_LAYERS.forEach((cloud, i) => {
+      const top = cloud.top * p.horizonY, band = Math.max(1, Math.min(height, cloud.bottom * p.horizonY) - top);
+      const tile = width * cloud.tile, offset = this.cloudOffsets[i];
+      for (let y = 0; y < h; y++) {
+        const sy = (y + 0.5) * height / h - top;
+        if (sy < 0) continue;
+        if (sy >= band) break;
+        const v = Math.min(255, Math.floor(sy / band * 256));
+        for (let x = 0; x < w; x++) {
+          const t = ((((x + 0.5) * width / w - offset) % tile) + tile) % tile;
+          const u = Math.min(511, Math.floor(t / tile * 512));
+          const a = this.cloudAlpha[(v * 512 + u) * 4 + 3] / 255 * opacity * cloud.alpha;
+          out[y * w + x] = 1 - (1 - out[y * w + x]) * (1 - a);
+        }
       }
-    }
+    });
     return out;
   }
 
-  // The cloud texture tiled across the sky above the horizon, sliding with the wind; half resolution.
+  // The cloud texture in two layers above the horizon, each sliding with the wind at its own speed; half resolution.
   drawClouds(ctx, frame, dt, u) {
     const { width, height, projection: p } = frame;
-    const band = Math.max(1, Math.min(height, p.horizonY * 1.05));
-    const tile = width * 0.8;
     // At least a slow drift: a dead-still cloud reads as part of the picture.
     const drift = this.fx.windDx === 0 ? 2 * u : this.fx.windDx * p.scale;
-    this.cloudOffset = (((this.cloudOffset + drift * dt) % tile) + tile) % tile;
     if (!this.cloudLayer || this.cloudLayer.canvas.width !== Math.round(width / 2)) {
       this.cloudLayer = layer(width / 2, height / 2);
     }
@@ -150,12 +157,18 @@ export class WeatherLayer {
     // One repeating pattern, not copies side by side: on the GPU the join of two copies at a fractional x
     // showed as a thin line that slid across the sky with the wind (FLEET-402).
     const clouds = c.createPattern(this.clouds, 'repeat-x');
-    clouds.setTransform(new DOMMatrix().translate(this.cloudOffset, 0)
-      .scale(tile / this.clouds.width, band / this.clouds.height));
-    c.globalAlpha = this.fx.clouds * CLOUD_OPACITY;
-    c.fillStyle = clouds;
-    c.fillRect(0, 0, width, band);
+    CLOUD_LAYERS.forEach((cloud, i) => {
+      const top = cloud.top * p.horizonY, band = Math.max(1, Math.min(height, cloud.bottom * p.horizonY) - top);
+      const tile = width * cloud.tile;
+      this.cloudOffsets[i] = (((this.cloudOffsets[i] + drift * cloud.speed * dt) % tile) + tile) % tile;
+      clouds.setTransform(new DOMMatrix().translate(this.cloudOffsets[i], top)
+        .scale(tile / this.clouds.width, band / this.clouds.height));
+      c.globalAlpha = this.fx.clouds * CLOUD_OPACITY * cloud.alpha;
+      c.fillStyle = clouds;
+      c.fillRect(0, top, width, band);
+    });
     c.globalAlpha = 1;
+    const band = Math.max(1, Math.min(height, p.horizonY * 1.05));
     for (const g of this.cloudLights) {
       c.globalCompositeOperation = g.op;
       c.fillStyle = radial(c, g.x, g.y, g.r, g.color, [[0, g.alpha], [1, 0]]);

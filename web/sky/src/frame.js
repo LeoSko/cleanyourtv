@@ -98,14 +98,16 @@ export class SkyFrame {
     ellipse(ctx, { x: far, y: y - 9 * s, rx: 110 * s, ry: 8 * s }, Twilight.BELT, glow.belt * 0.4);
   }
 
-  // The bodies on the half-size layer, cut by the sky mask, then stretched over the frame.
-  drawBodies(ctx, place, light, fx) {
+  // The bodies on the half-size layer, cut by the sky mask, then stretched over the frame. living (optional)
+  // takes the picture before the bodies and the uncut bodies layer, to move the picture under them.
+  drawBodies(ctx, place, light, fx, living) {
     const o = this.overlay.ctx, w = this.overlay.canvas.width, h = this.overlay.canvas.height;
     o.setTransform(1, 0, 0, 1, 0, 0);
     o.clearRect(0, 0, w, h);
     o.setTransform(w / this.width, 0, 0, h / this.height, 0, 0);
     this.drawGlow(o, light.sun, light.glow);
     SkyBodies.draw(o, this.projection, place, fx, SunRays.clearAtSun(light.shine));
+    if (living) living.set(this, ctx.canvas, this.overlay.canvas);
     o.globalCompositeOperation = 'destination-in';
     this.sky.draw(o, this.width, this.height);
     o.globalCompositeOperation = 'source-over';
@@ -113,7 +115,7 @@ export class SkyFrame {
   }
 
   // The frame at millis into the buffer not on screen: {canvas, stars, sun, glow, blend}.
-  async compose(millis, at, fx) {
+  async compose(millis, at, fx, living) {
     const place = { jd: Ephemeris.julianDay(millis), lat: at.lat, lon: at.lon };
     const sun = Ephemeris.horizontal(Ephemeris.sun(place.jd), place.jd, at.lat, at.lon);
     const glow = Twilight.at(sun.alt, fx);
@@ -134,7 +136,7 @@ export class SkyFrame {
     const x = this.projection.x(sun.az), y = this.projection.y(sun.alt);
     const disc = x >= 0 && x < this.width && y >= 0 && this.sky.at(x, y, this.width, this.height) > 0.5;
     const shine = SunRays.build(canvas, this, sun, fx, disc);
-    this.drawBodies(ctx, place, { sun, glow, shine }, fx);
+    this.drawBodies(ctx, place, { sun, glow, shine }, fx, living);
     const stars = SkyBodies.stars(this.projection, place, sun.alt, fx, this.sky);
     this.back = 1 - this.back;
     return { canvas, stars, sun, glow, blend, shine };

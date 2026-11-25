@@ -6,6 +6,7 @@ import { layer } from './model.js';
 import { SkyFrame } from './frame.js';
 import { WeatherLayer } from './weather.js';
 import * as SunRays from './rays.js';
+import { Living } from './living.js';
 
 const query = new URLSearchParams(location.search);
 const number = (name, fallback) => {
@@ -32,6 +33,8 @@ const WEATHER_MS = 10 * MINUTE;
 const INDEX_MS = 5 * MINUTE;
 const CURRENT_MS = 30000;
 const FADE_MS = 1500;
+// The moving picture's frame time: 20 frames a second (docs/live-sky.md, Frame rate).
+const MOTION_MS = 50;
 // The reading an override edits when no real one came in yet.
 const MILD = { code: 0, cloudCover: 0, precipitation: 0, snowfall: 0, windKmh: 0, windFrom: 0, visibility: 50000 };
 
@@ -39,6 +42,8 @@ const MILD = { code: 0, cloudCover: 0, precipitation: 0, snowfall: 0, windKmh: 0
 const api = new URL('../', location.href);
 const url = (path, extra = '') => `${new URL(path, api)}?token=${encodeURIComponent(TOKEN)}${extra}`;
 const weatherLayer = new WeatherLayer();
+// The moving picture (WebGL); without it the page shows the minute's still.
+const living = Living.create();
 const state = {
   revs: {}, order: [], wantedId: '', pack: null, frame: null, shown: null, fade: null,
   weather: null, weatherAt: 0, indexAt: 0, currentAt: 0, raysAt: 0,
@@ -173,7 +178,7 @@ async function compose() {
     if (frame) {
       const reading = shownWeather();
       const fx = reading ? SkyModel.effects(reading, FACING) : SkyModel.CALM;
-      const result = await frame.compose(FIXED_TIME || Date.now(), AT, fx);
+      const result = await frame.compose(FIXED_TIME || Date.now(), AT, fx, living);
       weatherLayer.set(fx, frame, result, ctx);
       show(frame, result);
     }
@@ -204,7 +209,8 @@ function draw() {
   const { shown, frame } = state;
   if (!shown) return;
   const now = performance.now();
-  ctx.drawImage(shown.canvas, 0, 0);
+  const moving = living && living.ready;
+  ctx.drawImage(moving ? living.render(frame, now, weatherLayer.fx.windDx) : shown.canvas, 0, 0);
   SkyBodies.twinkle(ctx, shown.stars, now);
   weatherLayer.draw(ctx, frame, now);
   const shine = SHINE && shown.shine;
@@ -219,6 +225,7 @@ function draw() {
   }
   if (state.fade) drawFade(now);
   let delay = state.fade ? 16 : weatherLayer.frameDelay(shown.stars.length > 0);
+  if (moving) delay = delay === 0 ? MOTION_MS : Math.min(delay, MOTION_MS);
   if (shine) delay = delay === 0 ? SunRays.FRAME_MS : Math.min(delay, SunRays.FRAME_MS);
   if (delay > 0) state.timer = setTimeout(wake, delay);
 }
