@@ -74,27 +74,32 @@ public class SkyMotionTest {
 
     @Test
     public void theMeshesMoveOnlyWhatTheyShould() {
-        // Sky over the top half, near land under it.
-        SkyMotion motion = new SkyMotion(1920, 1080, 540, (x, y) -> y > 540 ? 1 : 0);
+        // Sky over the top half, near land under it; the depth reads the nearest value of the vertex's cell.
+        SkyMotion motion = new SkyMotion(1920, 1080, 540, (x, y, rx, ry) -> y + ry > 540 ? 1 : 0);
         motion.update(5_000, 1);
         int cols = motion.cols;
-        assertEquals(48, cols);
-        assertEquals(27, motion.rows);
-        // A sky vertex stays put; a land vertex moves.
+        int rows = motion.rows;
+        assertEquals(96, cols);
+        assertEquals(54, rows);
+        float cellW = 1920f / cols;
+        float cellH = 1080f / rows;
+        // A sky vertex stays put; a land vertex moves, and so does the last sky row next to the land.
         int sky = 5 * (cols + 1) + 20;
-        assertEquals(20 * 1920 / 48f, motion.camera[2 * sky], 1e-3);
-        assertEquals(5 * 1080 / 27f, motion.camera[2 * sky + 1], 1e-3);
-        int land = 20 * (cols + 1) + 20;
-        assertTrue(Math.abs(motion.camera[2 * land] - 20 * 1920 / 48f) > 1);
+        assertEquals(20 * cellW, motion.camera[2 * sky], 1e-3);
+        assertEquals(5 * cellH, motion.camera[2 * sky + 1], 1e-3);
+        int land = 40 * (cols + 1) + 20;
+        assertTrue(Math.abs(motion.camera[2 * land] - 20 * cellW) > 1);
+        int rim = 27 * (cols + 1) + 20;
+        assertTrue(Math.abs(motion.camera[2 * rim] - 20 * cellW) > 1);
         // The flow: the top row shifts by its speed times the phase, the horizon row not, the upwind edge stays.
         assertEquals(540, motion.flowHeight);
         float shiftA = 0.0015f * 1920 * SkyMotion.phase(5_000, 0) * 10;
-        assertEquals(1 * 1920 / 48f + shiftA, motion.flowA[2], 1e-3);
+        assertEquals(cellW + shiftA, motion.flowA[2], 1e-3);
         assertEquals(0, motion.flowA[0], 1e-6);
-        int horizon = 27 * (cols + 1) + 1;
-        assertEquals(1920 / 48f, motion.flowB[2 * horizon], 1e-3);
+        int horizon = rows * (cols + 1) + 1;
+        assertEquals(cellW, motion.flowB[2 * horizon], 1e-3);
         assertEquals(SkyMotion.weight(SkyMotion.phase(5_000, 1)), motion.weightB, 1e-6);
         // A portrait surface puts the long side of the grid upright.
-        assertEquals(27, new SkyMotion(1080, 2340, 900, (x, y) -> 0).cols);
+        assertEquals(54, new SkyMotion(1080, 2340, 900, (x, y, rx, ry) -> 0).cols);
     }
 }

@@ -26,6 +26,8 @@ import java.nio.ByteBuffer;
 final class SkyMask {
     private static final Paint KEEP = mode(PorterDuff.Mode.DST_IN);
     private static final Paint REMOVE = mode(PorterDuff.Mode.DST_OUT);
+    /** The erosion of {@link #open}, in map pixels. */
+    private static final int ERODE = 3;
 
     final Bitmap bitmap;
     private final byte[] values;
@@ -60,6 +62,11 @@ final class SkyMask {
             int v = (pixels[i] >> 16) & 0xFF;
             values[i] = (byte) (invert ? 255 - v : v);
         }
+        return of(values, w, h, crop);
+    }
+
+    /** The mask of {@code values}; null when the width does not fit an alpha bitmap's rows. */
+    private static SkyMask of(byte[] values, int w, int h, float[] crop) {
         Bitmap alpha = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8);
         // Skia pads alpha rows to 4 bytes; the pack's 960 needs none, an odd width would scramble the copy.
         if (alpha.getRowBytes() != w) {
@@ -68,6 +75,38 @@ final class SkyMask {
         }
         alpha.copyPixelsFromBuffer(ByteBuffer.wrap(values));
         return new SkyMask(alpha, values, w, h, crop);
+    }
+
+    /**
+     * Open sky far from any land: the map's least value within {@link #ERODE} pixels (a min filter), then
+     * smoothstep(0.92, 1). The soft rim of sky.png covers branches and tree crowns, and they must not flow
+     * with the clouds. Null as {@link #load}.
+     */
+    SkyMask open() {
+        byte[] across = new byte[values.length];
+        for (int v = 0; v < height; v++) {
+            for (int u = 0; u < width; u++) across[v * width + u] = (byte) least(values, u, v, ERODE, 0);
+        }
+        byte[] open = new byte[values.length];
+        for (int v = 0; v < height; v++) {
+            for (int u = 0; u < width; u++) {
+                float t = Math.max(0, Math.min(1, (least(across, u, v, 0, ERODE) / 255f - 0.92f) / 0.08f));
+                open[v * width + u] = (byte) Math.round(255 * t * t * (3 - 2 * t));
+            }
+        }
+        return of(open, width, height, crop);
+    }
+
+    /** The least of {@code map} within {@code ru} columns and {@code rv} rows of u, v, 0 to 255; edges clamp. */
+    private int least(byte[] map, int u, int v, int ru, int rv) {
+        int least = 255;
+        for (int dv = -rv; dv <= rv; dv++) {
+            int line = Math.max(0, Math.min(height - 1, v + dv)) * width;
+            for (int du = -ru; du <= ru; du++) {
+                least = Math.min(least, map[line + Math.max(0, Math.min(width - 1, u + du))] & 0xFF);
+            }
+        }
+        return least;
     }
 
     /** The value, 0 to 1, under surface point x, y of a {@code surfaceW} x {@code surfaceH} surface. */
@@ -89,22 +128,13 @@ final class SkyMask {
     }
 
     /**
-     * The mean, 0 to 1, of the map pixels within {@code radius} of surface point x, y: the map blurred a
-     * little. Points on the surface's edge read the map's edge.
+     * The least value, 0 to 1, within {@code rx} x {@code ry} surface pixels of surface point x, y and one map
+     * pixel more: the map eroded over that footprint. Points on the surface's edge read the map's edge.
      */
-    float mean(float x, float y, int surfaceW, int surfaceH, int radius) {
-        int u = column(x, surfaceW);
-        int v = row(y, surfaceH);
-        int sum = 0;
-        int n = 0;
-        for (int dv = -radius; dv <= radius; dv++) {
-            int line = Math.max(0, Math.min(height - 1, v + dv)) * width;
-            for (int du = -radius; du <= radius; du++) {
-                sum += values[line +Math.max(0, Math.min(width - 1, u + du))] & 0xFF;
-                n++;
-            }
-        }
-        return sum / (255f * n);
+    float least(float x, float y, int surfaceW, int surfaceH, float rx, float ry) {
+        int ru = 1 + (int) Math.ceil(rx / surfaceW * (crop[2] - crop[0]) * width);
+        int rv = 1 + (int) Math.ceil(ry / surfaceH * (crop[3] - crop[1]) * height);
+        return least(values, column(x, surfaceW), row(y, surfaceH), ru, rv) / 255f;
     }
 
     /**

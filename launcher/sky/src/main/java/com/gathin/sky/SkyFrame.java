@@ -32,6 +32,8 @@ final class SkyFrame {
     final SkyMask sky;
     /** The inverted depth map: the fog is densest far away. */
     final SkyMask fog;
+    /** Open sky far from land (SkyMask.open): only there the picture's clouds flow. */
+    private final SkyMask open;
     /** The camera and the flow of the picture's clouds; main thread only. */
     final SkyMotion motion;
     /** The sun and the twilight glow of the last composed minute; WeatherLayer colours the clouds by them. */
@@ -62,19 +64,21 @@ final class SkyFrame {
     private final Paint screen = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Paint keepSky = SkyMask.mode(PorterDuff.Mode.DST_IN);
 
-    private SkyFrame(SkyPack pack, int width, int height, float[] crop, SkyMask sky, SkyMask fog,
+    private SkyFrame(SkyPack pack, int width, int height, float[] crop, SkyMask sky, SkyMask open, SkyMask fog,
                      SkyBodies bodies, double facing) {
         this.pack = pack;
         this.width = width;
         this.height = height;
         this.crop = crop;
         this.sky = sky;
+        this.open = open;
         this.fog = fog;
         this.bodies = bodies;
         projection = SkyModel.projection(width, height, crop, pack.horizon, facing);
         full = new RectF(0, 0, width, height);
-        // The depth blurred by about 1.5 pixels of the map; the fog map is the inverted depth.
-        motion = new SkyMotion(width, height, projection.horizonY, (x, y) -> 1 - fog.mean(x, y, width, height, 2));
+        // The fog map is the inverted depth: its least value is the nearest depth.
+        motion = new SkyMotion(width, height, projection.horizonY,
+                (x, y, rx, ry) -> 1 - fog.least(x, y, width, height, rx, ry));
         skyMesh = sky.surfaceCopy();
         skyBottom = skyBottom(sky, width, height);
     }
@@ -84,12 +88,14 @@ final class SkyFrame {
         float[] crop = SkyModel.crop(16 / 9f, width, height);
         SkyMask sky = SkyMask.load(pack.file(SkyPack.SKY), false, crop);
         SkyMask fog = SkyMask.load(pack.file(SkyPack.DEPTH), true, crop);
-        if (sky == null || fog == null) {
-            if (sky != null) sky.recycle();
-            if (fog != null) fog.recycle();
+        SkyMask open = sky == null ? null : sky.open();
+        if (open == null || fog == null) {
+            for (SkyMask mask : new SkyMask[]{sky, open, fog}) {
+                if (mask != null) mask.recycle();
+            }
             return null;
         }
-        return new SkyFrame(pack, width, height, crop, sky, fog, bodies, facing);
+        return new SkyFrame(pack, width, height, crop, sky, open, fog, bodies, facing);
     }
 
     /** The lowest sky row plus the camera's reach: near land shifts and zooms by up to 2 % of the width. */
@@ -130,7 +136,7 @@ final class SkyFrame {
         skyOnly.eraseColor(0);
         Canvas skyCanvas = new Canvas(skyOnly);
         skyCanvas.drawBitmap(frame, 0, 0, null);
-        sky.keep(skyCanvas, full);
+        open.keep(skyCanvas, full);
         drawBodies(buffer(overlays, Math.max(1, width / 2), Math.max(1, height / 2)), jd, lat, lon, fx);
         bodies.stars(stars, projection, jd, lat, lon, sun.alt, fx, sky);
         light = SkyLight.measure(frame, sun.alt, glow, sunShows ? sunX : Float.NaN, sunShows ? sunY : Float.NaN);
@@ -242,6 +248,7 @@ final class SkyFrame {
 
     void recycle() {
         sky.recycle();
+        open.recycle();
         fog.recycle();
         skyMesh.recycle();
         for (Bitmap[] set : new Bitmap[][]{pictures, skies, overlays}) {

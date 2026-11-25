@@ -14,8 +14,8 @@ package com.gathin.sky;
  */
 final class SkyMotion {
     /** Grid cells on the long and on the short side of the surface. */
-    private static final int LONG_CELLS = 48;
-    private static final int SHORT_CELLS = 27;
+    private static final int LONG_CELLS = 96;
+    private static final int SHORT_CELLS = 54;
     /** The camera path's periods and the phase of its vertical part. */
     private static final long PATH_X_MS = 47_000;
     private static final long PATH_Y_MS = 71_000;
@@ -28,9 +28,12 @@ final class SkyMotion {
     /** One flow phase lasts this long, in milliseconds. */
     private static final long FLOW_MS = 10_000;
 
-    /** A depth map: 0 far to 1 near at surface point x, y. */
+    /**
+     * A depth map: 0 far to 1 near, the nearest within {@code rx} x {@code ry} surface pixels of x, y. A
+     * vertex takes the nearest depth of its cell, so near land keeps its shape and covers far land.
+     */
     interface Depth {
-        float at(float x, float y);
+        float at(float x, float y, float rx, float ry);
     }
 
     /** The mesh size in cells, for drawBitmapMesh. */
@@ -67,7 +70,8 @@ final class SkyMotion {
         depth = new float[n];
         for (int j = 0; j <= rows; j++) {
             for (int i = 0; i <= cols; i++) {
-                depth[j * (cols + 1) + i] = map.at(i * (float) width / cols, j * (float) height / rows);
+                depth[j * (cols + 1) + i] = map.at(i * (float) width / cols, j * (float) height / rows,
+                        width / (2f * cols), height / (2f * rows));
             }
         }
     }
