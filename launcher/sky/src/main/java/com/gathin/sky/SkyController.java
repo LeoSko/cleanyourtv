@@ -146,11 +146,13 @@ public final class SkyController {
         askBridge(System.currentTimeMillis(), true);
     }
 
+    /**
+     * The frame of the old picture stays on screen until the new pack is loaded, so Home keeps its look
+     * (dim tiles at night) instead of dropping to the plain picture for the load (FLEET-334).
+     */
     private void show(String pictureId) {
         if (pictureId.equals(id)) return;
         id = pictureId;
-        pack = null;
-        listener.onFrame(false);
         packAt = 0;
         update();
     }
@@ -272,23 +274,41 @@ public final class SkyController {
         packAt = now;
         String pictureId = id;
         worker.execute(() -> {
-            postPack(pictureId, SkyPack.load(root, pictureId));
-            if (bridge.isEmpty() || token.isEmpty()) return;
-            try {
-                if (!root.isDirectory() && !root.mkdirs()) throw new IOException("mkdir failed: " + root);
-                if (SkyPack.sync(root, pictureId, bridge, token)) postPack(pictureId, SkyPack.load(root, pictureId));
-            } catch (IOException | JSONException e) {
-                Log.d(TAG, "pack " + pictureId + ": " + e);
+            SkyPack found = SkyPack.load(root, pictureId);
+            postPack(pictureId, found);
+            if (!bridge.isEmpty() && !token.isEmpty()) {
+                try {
+                    if (!root.isDirectory() && !root.mkdirs()) throw new IOException("mkdir failed: " + root);
+                    if (SkyPack.sync(root, pictureId, bridge, token)) {
+                        found = SkyPack.load(root, pictureId);
+                        postPack(pictureId, found);
+                    }
+                } catch (IOException | JSONException e) {
+                    Log.d(TAG, "pack " + pictureId + ": " + e);
+                }
             }
+            if (found == null) main.post(() -> noPack(pictureId));
         });
         worker.execute(() -> main.post(() -> syncing = false));
+    }
+
+    /** The picture on screen has no pack: the old picture's frame goes, the plain picture shows. */
+    private void noPack(String pictureId) {
+        if (!pictureId.equals(id) || pack == null || !replaces(pack, pictureId)) return;
+        pack = null;
+        listener.onFrame(false);
+    }
+
+    /** {@code current} is not the pack of {@code pictureId}: a frame of an earlier picture. */
+    static boolean replaces(SkyPack current, String pictureId) {
+        return !current.dir.getName().equals(pictureId);
     }
 
     private void postPack(String pictureId, SkyPack loaded) {
         main.post(() -> {
             if (!pictureId.equals(id) || loaded == null) return;
             // The hourly look at the disk finds the same copy: keep the frame and its decoded masks.
-            if (pack != null && pack.rev == loaded.rev) return;
+            if (pack != null && !replaces(pack, pictureId) && pack.rev == loaded.rev) return;
             pack = loaded;
             // The first pack of a picture brings its weather at once, not on the next tick.
             if (weatherDue(System.currentTimeMillis())) fetchWeather();

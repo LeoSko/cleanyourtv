@@ -24,4 +24,28 @@ public class SkyControllerTest {
         assertEquals(true, new File(root, "FibonacciFern").mkdir());
         assertEquals("FibonacciFern", SkyController.lastShared(root));
     }
+
+    /**
+     * FLEET-334: a new picture keeps the old frame until its own pack loads. Two packs with the same rev are
+     * still two pictures, so the new one replaces the old.
+     */
+    @Test
+    public void aNewPictureReplacesTheFrameOfTheOldOne() throws Exception {
+        File root = folder.getRoot();
+        SkyPack fern = pack(root, "FibonacciFern");
+        SkyPack window = pack(root, "NorthWindow");
+        assertEquals(fern.rev, window.rev);
+        assertEquals(true, SkyController.replaces(fern, "NorthWindow"));
+        assertEquals(false, SkyController.replaces(window, "NorthWindow"));
+    }
+
+    private static SkyPack pack(File root, String id) throws Exception {
+        File dir = new File(root, id);
+        assertEquals(true, dir.mkdir());
+        for (String name : new String[]{"day.jpg", "dawn.jpg", "dusk.jpg", "blue.jpg", "night.jpg", "sky.png", "depth.png"}) {
+            assertEquals(true, new File(dir, name).createNewFile());
+        }
+        Files.write(new File(dir, "scene.json").toPath(), "{\"rev\": 2}".getBytes(StandardCharsets.UTF_8));
+        return SkyPack.load(root, id);
+    }
 }
