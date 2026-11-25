@@ -153,9 +153,10 @@ final class GlassHighlight {
         else glass.setAlpha(0f);
     }
 
-    /** Hidden at once, without a fade: the tiles are about to be rebuilt and focus restored. */
+    /** Gone at once, also out of a fade still running: the tiles are about to be rebuilt and focus restored. */
     void clear() {
-        shown = false;
+        glass.animate().cancel();
         glass.setAlpha(0f);
+        shown = false;
     }
 }
