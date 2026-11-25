@@ -847,13 +847,21 @@ const FRAGMENT = `
 precision highp float;
 uniform sampler2D base, bodies, sky, depth;
 uniform vec4 cut;
-uniform vec2 amp, offset;
+uniform vec2 amp, offset, texel;
 uniform float horizon, phase, flow;
 varying vec2 uv;
 
 vec2 mask(vec2 p) { return mix(cut.xy, cut.zw, p); }
 
-float clear(vec2 p) { return smoothstep(0.9, 1.0, texture2D(sky, mask(p)).r); }
+// Open sky far from any land: the mask's least value around p. The soft rim of sky.png covers branches and
+// tree crowns, and they must not flow with the clouds.
+float clear(vec2 p) {
+  vec2 m = mask(p);
+  float open = min(texture2D(sky, m).r, min(
+    min(texture2D(sky, m + vec2(texel.x, 0.0)).r, texture2D(sky, m - vec2(texel.x, 0.0)).r),
+    min(texture2D(sky, m + vec2(0.0, texel.y)).r, texture2D(sky, m - vec2(0.0, texel.y)).r)));
+  return smoothstep(0.92, 1.0, open);
+}
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
@@ -864,12 +872,27 @@ float noise(vec2 p) {
   return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), f.x), f.y);
 }
 
+const int STEPS = 10;
+const float STEP = 1.0 / float(STEPS);
+
+// Where the picture point at depth d shows at this pixel.
+vec2 source(float d) { return 0.5 + (uv - 0.5) * (1.0 - 2.0 * amp * d) + amp * offset * d; }
+
 void main() {
-  // The source point s of this pixel, with the depth read at s.
+  // The source point s of this pixel: march from near to far and take the first land that reaches here, so
+  // near land covers far land; the step is refined between the last miss and the hit.
   vec2 s = uv;
-  for (int i = 0; i < 4; i++) {
-    float d = texture2D(depth, mask(s)).r;
-    s = 0.5 + (uv - 0.5) * (1.0 - 2.0 * amp * d) + amp * offset * d;
+  float before = 1.0 + STEP, missed = -1.0;
+  for (int i = 0; i <= STEPS; i++) {
+    float d = 1.0 - float(i) * STEP;
+    vec2 q = source(d);
+    float over = texture2D(depth, mask(q)).r - d;
+    if (over >= 0.0) {
+      s = i == 0 ? q : source(mix(d, before, over / (over - missed)));
+      break;
+    }
+    before = d;
+    missed = over;
   }
   float open = texture2D(sky, mask(s)).r;
   vec3 color = texture2D(base, s).rgb;
@@ -883,7 +906,7 @@ void main() {
     // Only clear sky moves and only clear sky is read: the soft rim of the mask holds land colour.
     float ka = w0 * clear(a), kb = (1.0 - w0) * clear(b);
     vec3 moved = texture2D(base, a).rgb * ka + texture2D(base, b).rgb * kb + color * (1.0 - ka - kb);
-    color = mix(color, moved, smoothstep(0.85, 1.0, open));
+    color = mix(color, moved, clear(s));
   }
   vec4 lit = texture2D(bodies, uv);
   gl_FragColor = vec4(color * (1.0 - lit.a * open) + lit.rgb * open, 1.0);
@@ -926,7 +949,7 @@ class Living {
     gl.enableVertexAttribArray(corner);
     gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
     this.at = {};
-    for (const name of ['cut', 'amp', 'offset', 'horizon', 'phase', 'flow']) {
+    for (const name of ['cut', 'amp', 'offset', 'texel', 'horizon', 'phase', 'flow']) {
       this.at[name] = gl.getUniformLocation(program, name);
     }
     this.textures = {};
@@ -954,19 +977,23 @@ class Living {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
   }
 
-  // The masks of a frame's pack, once per pack; the depth is blurred so the edges of near land do not tear.
+  // The masks of a frame's pack, once per pack. The depth is grown by a pixel (the nearer value wins), so the
+  // rim of near land moves with it and does not stay behind as a ghost on the far land.
   masks(frame) {
     if (this.pack === frame.pack) return;
     this.pack = frame.pack;
     const { sky, depth } = frame.pack;
     this.upload('sky', sky);
-    const soft = document.createElement('canvas');
-    soft.width = depth.naturalWidth;
-    soft.height = depth.naturalHeight;
-    const s = soft.getContext('2d');
-    s.filter = 'blur(1.5px)';
-    s.drawImage(depth, 0, 0);
-    this.upload('depth', soft);
+    // The erosion of the sky reads 3 mask pixels around a point.
+    this.texel = [3 / sky.naturalWidth, 3 / sky.naturalHeight];
+    const grown = document.createElement('canvas');
+    grown.width = depth.naturalWidth;
+    grown.height = depth.naturalHeight;
+    const g = grown.getContext('2d');
+    g.drawImage(depth, 0, 0);
+    g.globalCompositeOperation = 'lighten';
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) g.drawImage(depth, dx, dy);
+    this.upload('depth', grown);
   }
 
   // The minute's picture without the bodies, and the bodies (glow, sun, moon, planets) on their own layer.
@@ -989,6 +1016,7 @@ class Living {
     gl.uniform4f(this.at.cut, cut[0], cut[1], cut[2], cut[3]);
     gl.uniform2f(this.at.amp, PATH.ax, PATH.ay * frame.width / frame.height);
     gl.uniform2f(this.at.offset, mx, my);
+    gl.uniform2f(this.at.texel, this.texel[0], this.texel[1]);
     gl.uniform1f(this.at.horizon, Math.max(0.05, frame.projection.horizonY / frame.height));
     gl.uniform1f(this.at.phase, (t / FLOW.period) % 1);
     // The shift over one period, in uv units: speed x period, toward the wind.
@@ -1765,8 +1793,8 @@ const WEATHER_MS = 10 * MINUTE;
 const INDEX_MS = 5 * MINUTE;
 const CURRENT_MS = 30000;
 const FADE_MS = 1500;
-// The moving picture's frame time: 20 frames a second (docs/live-sky.md, Frame rate).
-const MOTION_MS = 50;
+// The moving picture's frame time: 15 frames a second (docs/live-sky.md, Frame rate).
+const MOTION_MS = 66;
 // The reading an override edits when no real one came in yet.
 const MILD = { code: 0, cloudCover: 0, precipitation: 0, snowfall: 0, windKmh: 0, windFrom: 0, visibility: 50000 };
 

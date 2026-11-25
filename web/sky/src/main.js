@@ -33,8 +33,8 @@ const WEATHER_MS = 10 * MINUTE;
 const INDEX_MS = 5 * MINUTE;
 const CURRENT_MS = 30000;
 const FADE_MS = 1500;
-// The moving picture's frame time: 20 frames a second (docs/live-sky.md, Frame rate).
-const MOTION_MS = 50;
+// The moving picture's frame time: 15 frames a second (docs/live-sky.md, Frame rate).
+const MOTION_MS = 66;
 // The reading an override edits when no real one came in yet.
 const MILD = { code: 0, cloudCover: 0, precipitation: 0, snowfall: 0, windKmh: 0, windFrom: 0, visibility: 50000 };
 

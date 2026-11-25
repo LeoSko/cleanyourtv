@@ -162,7 +162,7 @@ The rays read the cover of both layers.
 
 ### Frame rate
 
-- PC web page: 20 frames a second (40 ms under rain or snow).
+- PC web page: 15 frames a second (40 ms under rain or snow): the drift is under half a pixel a frame at 4K.
 - Projector and phone: 15 frames a second (40 ms under rain or snow).
 - No frames while the screen does not show the sky: Lively pauses the page, Home is not on screen, or the phone
   wallpaper is hidden.
