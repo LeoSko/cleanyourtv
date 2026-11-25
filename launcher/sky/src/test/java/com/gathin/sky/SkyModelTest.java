@@ -104,7 +104,10 @@ public class SkyModelTest {
     @Test
     public void weatherMapping() {
         SkyModel.Effects clear = SkyModel.effects(weather(0, 0, 0, 0, 30000), 180);
-        assertFalse(clear.animated());
+        assertEquals(0, clear.clouds, 1e-6);
+        assertEquals(0, clear.rainDrops);
+        assertEquals(0, clear.snowFlakes);
+        assertFalse(clear.storm);
         SkyModel.Effects rain = SkyModel.effects(weather(63, 100, 0, 90, 8000), 180);
         assertTrue(rain.rainDrops > 0);
         assertTrue(rain.overcast);

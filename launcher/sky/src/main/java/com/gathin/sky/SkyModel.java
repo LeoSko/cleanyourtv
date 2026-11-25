@@ -89,11 +89,6 @@ public final class SkyModel {
             this.storm = storm;
             this.windDx = windDx;
         }
-
-        /** Something moves: the frame rate stays up. */
-        boolean animated() {
-            return clouds > 0.05f || rainDrops > 0 || snowFlakes > 0 || fog > 0 || storm;
-        }
     }
 
     static final Effects CALM = new Effects(0, false, 0, 0, 0, false, 0);

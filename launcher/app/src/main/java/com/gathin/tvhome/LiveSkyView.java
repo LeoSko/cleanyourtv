@@ -9,8 +9,8 @@ import com.gathin.sky.SkyRenderer;
 
 /**
  * Hosts a SkyRenderer in the Home screen: draws its frame and asks for the next one only while Home is
- * resumed and the view is on screen, at the pace the renderer names (a few frames a second for the
- * twinkle, more for rain or snow, none at all for a still daytime sky).
+ * resumed and the view is on screen, at the pace the renderer names (15 frames a second for the moving
+ * camera and clouds, 25 for rain or snow).
  */
 final class LiveSkyView extends View {
     private final Runnable nextFrame = this::invalidate;

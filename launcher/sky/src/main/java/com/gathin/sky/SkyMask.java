@@ -72,10 +72,49 @@ final class SkyMask {
 
     /** The value, 0 to 1, under surface point x, y of a {@code surfaceW} x {@code surfaceH} surface. */
     float at(float x, float y, int surfaceW, int surfaceH) {
-        int u = (int) ((crop[0] + x / surfaceW * (crop[2] - crop[0])) * width);
-        int v = (int) ((crop[1] + y / surfaceH * (crop[3] - crop[1])) * height);
+        int u = column(x, surfaceW);
+        int v = row(y, surfaceH);
         if (u < 0 || v < 0 || u >= width || v >= height) return 0;
         return (values[v * width + u] & 0xFF) / 255f;
+    }
+
+    /** The map column under surface x. */
+    private int column(float x, int surfaceW) {
+        return (int) ((crop[0] + x / surfaceW * (crop[2] - crop[0])) * width);
+    }
+
+    /** The map row under surface y. */
+    private int row(float y, int surfaceH) {
+        return (int) ((crop[1] + y / surfaceH * (crop[3] - crop[1])) * height);
+    }
+
+    /**
+     * The mean, 0 to 1, of the map pixels within {@code radius} of surface point x, y: the map blurred a
+     * little. Points on the surface's edge read the map's edge.
+     */
+    float mean(float x, float y, int surfaceW, int surfaceH, int radius) {
+        int u = column(x, surfaceW);
+        int v = row(y, surfaceH);
+        int sum = 0;
+        int n = 0;
+        for (int dv = -radius; dv <= radius; dv++) {
+            int line = Math.max(0, Math.min(height - 1, v + dv)) * width;
+            for (int du = -radius; du <= radius; du++) {
+                sum += values[line +Math.max(0, Math.min(width - 1, u + du))] & 0xFF;
+                n++;
+            }
+        }
+        return sum / (255f * n);
+    }
+
+    /**
+     * The map's part on the surface as an ARGB bitmap (the gray in alpha), for a mesh draw: drawBitmapMesh
+     * takes no source rect.
+     */
+    Bitmap surfaceCopy() {
+        Bitmap copy = Bitmap.createBitmap(source.width(), source.height(), Bitmap.Config.ARGB_8888);
+        new Canvas(copy).drawBitmap(bitmap, source, new Rect(0, 0, source.width(), source.height()), null);
+        return copy;
     }
 
     /** Stretches the map over {@code dst}; with an Xfermode in {@code paint} it masks what is under it. */

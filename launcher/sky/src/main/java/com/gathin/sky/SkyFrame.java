@@ -3,19 +3,24 @@ package com.gathin.sky;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
 import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 
 /**
- * The static part of the live sky, composed once a minute on a worker thread (docs/live-sky.md, cost):
- * the two pack pictures of the blend with the twilight's colour grade on the land, the overcast
- * dimming, and the horizon glow, the sun, the moon and the planets masked by the sky. It also lists the minute's stars for the renderer's twinkle.
+ * The live sky's picture, composed once a minute on a worker thread (docs/live-sky.md, cost) and drawn
+ * every frame through SkyMotion (Motion). A composition has three layers: the picture (the two pack
+ * pictures of the blend, the twilight's colour grade on the land, the overcast dimming), the same picture
+ * cut to the sky for the flow of its clouds, and the horizon glow, the sun, the moon and the planets on a
+ * half-size layer. It also lists the minute's stars for the renderer's twinkle. The bodies and the stars
+ * stay out of the picture: the camera and the flow move the picture, the sky (depth 0) stays put, and the
+ * sky mask moved with the land hides them behind the hills.
  *
- * Memory stays small on the projector: two frame buffers (one on screen, one being composed), at most one
- * pack picture decoded at a time on top of them, the masks at the pack's 960x540, and a half-size layer
- * for the bodies.
+ * Memory on the projector: each layer twice (one on screen, one being composed), the sky-only one only
+ * down to the horizon; at most one pack picture decoded at a time on top of them; the masks at the pack's
+ * 960x540 and one ARGB copy of the sky mask for the mesh.
  */
 final class SkyFrame {
     final SkyPack pack;
@@ -27,6 +32,8 @@ final class SkyFrame {
     final SkyMask sky;
     /** The inverted depth map: the fog is densest far away. */
     final SkyMask fog;
+    /** The camera and the flow of the picture's clouds; main thread only. */
+    final SkyMotion motion;
     /** The sun and the twilight glow of the last composed minute; WeatherLayer colours the clouds by them. */
     Ephemeris.Horizontal sun;
     Twilight.Glow glow = Twilight.NONE;
@@ -38,12 +45,22 @@ final class SkyFrame {
     SunRays rays;
 
     private final SkyBodies bodies;
-    private final Bitmap[] buffers = new Bitmap[2];
+    /** Per composition, double-buffered: the picture, its sky only (rows 0 to the horizon), the bodies. */
+    private final Bitmap[] pictures = new Bitmap[2];
+    private final Bitmap[] skies = new Bitmap[2];
+    private final Bitmap[] overlays = new Bitmap[2];
     private int back;
-    private final Bitmap overlay;
+    /** The sky mask at the surface crop, drawn through the camera mesh. */
+    private final Bitmap skyMesh;
+    /** The lowest row the sky can reach once the camera moves the land: the sky layer stops there. */
+    private final float skyBottom;
     private final RectF full;
+    /** Worker side. */
     private final Paint filter = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    /** Main side. */
+    private final Paint screen = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Paint keepSky = SkyMask.mode(PorterDuff.Mode.DST_IN);
 
     private SkyFrame(SkyPack pack, int width, int height, float[] crop, SkyMask sky, SkyMask fog,
                      SkyBodies bodies, double facing) {
@@ -55,8 +72,11 @@ final class SkyFrame {
         this.fog = fog;
         this.bodies = bodies;
         projection = SkyModel.projection(width, height, crop, pack.horizon, facing);
-        overlay = Bitmap.createBitmap(Math.max(1, width / 2), Math.max(1, height / 2), Bitmap.Config.ARGB_8888);
         full = new RectF(0, 0, width, height);
+        // The depth blurred by about 1.5 pixels of the map; the fog map is the inverted depth.
+        motion = new SkyMotion(width, height, projection.horizonY, (x, y) -> 1 - fog.mean(x, y, width, height, 2));
+        skyMesh = sky.surfaceCopy();
+        skyBottom = skyBottom(sky, width, height);
     }
 
     /** The frame of {@code pack} for a surface; null when its masks do not decode. */
@@ -72,20 +92,31 @@ final class SkyFrame {
         return new SkyFrame(pack, width, height, crop, sky, fog, bodies, facing);
     }
 
+    /** The lowest sky row plus the camera's reach: near land shifts and zooms by up to 2 % of the width. */
+    private static float skyBottom(SkyMask sky, int width, int height) {
+        int step = Math.max(1, width / 240);
+        for (int y = height - 1; y >= 0; y -= step) {
+            for (int x = 0; x < width; x += step) {
+                if (sky.at(x, y, width, height) > 0) return Math.min(height, y + step + 0.02f * width);
+            }
+        }
+        return 0;
+    }
+
     /**
-     * Blocking, off the main thread. Composes the frame at {@code millis} into the buffer not on screen
-     * and returns it, or null when a picture does not decode. Fills {@code stars} for the same minute.
+     * Blocking, off the main thread. Composes the frame at {@code millis} into the buffers not on screen
+     * and returns their index for {@link #draw}, or -1 when a picture does not decode. Fills {@code stars}
+     * for the same minute.
      */
-    Bitmap compose(long millis, double lat, double lon, SkyModel.Effects fx, SkyBodies.Stars stars) {
+    int compose(long millis, double lat, double lon, SkyModel.Effects fx, SkyBodies.Stars stars) {
         double jd = Ephemeris.julianDay(millis);
         sun = Ephemeris.horizontal(Ephemeris.sun(jd), jd, lat, lon);
         glow = Twilight.at(sun.alt, fx);
         blend = SkyModel.blend(sun.alt, sun.az < 180);
-        if (buffers[back] == null) buffers[back] = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
-        Bitmap frame = buffers[back];
+        Bitmap frame = buffer(pictures, width, height);
         Canvas canvas = new Canvas(frame);
-        if (!drawPicture(canvas, blend.from, 255)) return null;
-        if (blend.t > 0.01f && !drawPicture(canvas, blend.to, Math.round(blend.t * 255))) return null;
+        if (!drawPicture(canvas, blend.from, 255)) return -1;
+        if (blend.t > 0.01f && !drawPicture(canvas, blend.to, Math.round(blend.t * 255))) return -1;
         drawGrade(canvas);
         float dim = SkyModel.dim(fx, sun.alt);
         if (dim > 0) canvas.drawColor(Math.round(dim * 255) << 24);
@@ -95,11 +126,55 @@ final class SkyFrame {
                 && sky.at(sunX, sunY, width, height) > 0.5f;
         // The rays read the picture's clouds before the sun's glow whitens the sky round it.
         rays = SunRays.build(frame, this, fx, sunShows);
-        drawBodies(canvas, jd, lat, lon, fx);
+        Bitmap skyOnly = buffer(skies, width, motion.flowHeight);
+        skyOnly.eraseColor(0);
+        Canvas skyCanvas = new Canvas(skyOnly);
+        skyCanvas.drawBitmap(frame, 0, 0, null);
+        sky.keep(skyCanvas, full);
+        drawBodies(buffer(overlays, Math.max(1, width / 2), Math.max(1, height / 2)), jd, lat, lon, fx);
         bodies.stars(stars, projection, jd, lat, lon, sun.alt, fx, sky);
         light = SkyLight.measure(frame, sun.alt, glow, sunShows ? sunX : Float.NaN, sunShows ? sunY : Float.NaN);
+        int composed = back;
         back = 1 - back;
-        return frame;
+        return composed;
+    }
+
+    /** The buffer of {@code set} being composed, made at {@code w} x {@code h} on first use. */
+    private Bitmap buffer(Bitmap[] set, int w, int h) {
+        if (set[back] == null) set[back] = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        return set[back];
+    }
+
+    /** The picture of composition {@code index}, for the drops on the glass. */
+    Bitmap picture(int index) {
+        return pictures[index];
+    }
+
+    /**
+     * Main thread, every frame: the picture of composition {@code index} through the camera, its sky
+     * flowing in two phases, and the bodies and {@code stars} over it, all cut by the moved sky mask.
+     * {@code dir} is the way the wind carries the clouds, +1 or -1.
+     */
+    void draw(Canvas canvas, int index, SkyBodies.Stars stars, Paint starPaint, long uptime, float dir) {
+        motion.update(uptime, dir);
+        screen.setAlpha(255);
+        canvas.drawBitmapMesh(pictures[index], motion.cols, motion.rows, motion.camera, 0, null, 0, screen);
+        if (skyBottom <= 0) return;
+        int saved = canvas.saveLayer(0, 0, width, skyBottom, null);
+        // Phase A fills the sky, phase B goes over it at its weight: together w_A A + w_B B.
+        canvas.drawBitmapMesh(skies[index], motion.cols, motion.rows, motion.flowA, 0, null, 0, screen);
+        screen.setAlpha(Math.round(motion.weightB * 255));
+        canvas.drawBitmapMesh(skies[index], motion.cols, motion.rows, motion.flowB, 0, null, 0, screen);
+        screen.setAlpha(255);
+        canvas.drawBitmap(overlays[index], null, full, screen);
+        stars.draw(canvas, starPaint, uptime);
+        keepSky(canvas);
+        canvas.restoreToCount(saved);
+    }
+
+    /** Keeps what is under the sky, the mask moved with the land by the last {@link #draw} (DST_IN). */
+    void keepSky(Canvas canvas) {
+        canvas.drawBitmapMesh(skyMesh, motion.cols, motion.rows, motion.camera, 0, null, 0, keepSky);
     }
 
     /** One pack picture, centre-cropped to the surface; decoded, drawn and dropped at once. */
@@ -115,15 +190,13 @@ final class SkyFrame {
         return true;
     }
 
-    /** The bodies on the half-size layer, cut by the sky mask, then stretched over the frame. */
-    private void drawBodies(Canvas frame, double jd, double lat, double lon, SkyModel.Effects fx) {
+    /** The bodies on the half-size {@code overlay}; each frame cuts them by the moved sky mask. */
+    private void drawBodies(Bitmap overlay, double jd, double lat, double lon, SkyModel.Effects fx) {
         overlay.eraseColor(0);
         Canvas layer = new Canvas(overlay);
         layer.scale(overlay.getWidth() / (float) width, overlay.getHeight() / (float) height);
         drawGlow(layer);
         bodies.draw(layer, projection, jd, lat, lon, fx, rays == null ? 1 : rays.clearAtSun());
-        sky.keep(layer, full);
-        frame.drawBitmap(overlay, null, full, filter);
     }
 
     /** The land takes a light tint of the glow: between two pack anchors the picture still moves each minute. */
@@ -170,9 +243,11 @@ final class SkyFrame {
     void recycle() {
         sky.recycle();
         fog.recycle();
-        overlay.recycle();
-        for (Bitmap b : buffers) {
-            if (b != null) b.recycle();
+        skyMesh.recycle();
+        for (Bitmap[] set : new Bitmap[][]{pictures, skies, overlays}) {
+            for (Bitmap b : set) {
+                if (b != null) b.recycle();
+            }
         }
     }
 }

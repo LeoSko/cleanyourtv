@@ -2,6 +2,7 @@ package com.gathin.sky;
 
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
@@ -15,8 +16,8 @@ import java.util.List;
 import java.util.Random;
 
 /**
- * The moving part of the live sky, drawn every frame over SkyFrame's static picture (docs/live-sky.md,
- * weather): drifting clouds cut by the sky mask, rain (RainLayer, with GlassDrops on the glass) or snow
+ * The weather of the live sky, drawn every frame over SkyFrame's picture (docs/live-sky.md, weather): two
+ * layers of drifting clouds cut by the sky mask that the camera moves, rain (RainLayer, with GlassDrops on the glass) or snow
  * flakes, fog weighted by the depth map, and the rare flash of a thunderstorm.
  *
  * Everything is a handful of primitives and three small bitmaps (the 512x256 cloud texture and the two
@@ -25,10 +26,29 @@ import java.util.Random;
 final class WeatherLayer {
     private static final int MAX_PARTICLES = 350;
     private static final float ONE_PX_SCALE = 1920 / 180f;
-    /** The cloud layer's opacity per unit of cover: more turns the blue gaps grey (FLEET-362). */
-    private static final float CLOUD_OPACITY = 0.6f;
+    /** The cloud layers' opacity per unit of cover: more turns the blue gaps grey (FLEET-362). */
+    private static final float CLOUD_OPACITY = 0.6f * 0.55f;
     private static final int TEXTURE_W = 512;
     private static final int TEXTURE_H = 256;
+
+    /** One layer of the cloud texture (docs/live-sky.md, weather clouds): its rows, tile and speed. */
+    private static final class Clouds {
+        /** Its top and bottom row and its tile width, as shares of the horizon row and of the width. */
+        final float top;
+        final float bottom;
+        final float tile;
+        /** Its share of the wind drift. */
+        final float speed;
+        /** Where its tiles are in their drift, 0 to the tile width in pixels. */
+        float offset;
+
+        Clouds(float top, float bottom, float tile, float speed) {
+            this.top = top;
+            this.bottom = bottom;
+            this.tile = tile;
+            this.speed = speed;
+        }
+    }
 
     private final Random random = new Random(7);
     private final RainLayer rain = new RainLayer();
@@ -49,8 +69,9 @@ final class WeatherLayer {
      * thinned over the sun's disc with a bright rim around it.
      */
     private final List<Paint> cloudLights = new ArrayList<>();
+    /** Far and low, slow; near and high, fast: the two move apart, so the sky has depth. */
+    private final Clouds[] layers = {new Clouds(0.35f, 1.05f, 0.45f, 0.45f), new Clouds(0, 0.8f, 1.1f, 1.5f)};
     private long lastFrame;
-    private float cloudOffset;
     private long nextFlash;
     private long flashStart = -1;
 
@@ -103,52 +124,65 @@ final class WeatherLayer {
         if (flash > 0) canvas.drawColor(Math.round(flash * 0.55f * 255) << 24 | 0x00F4F6FF);
     }
 
-    /** The bottom of the cloud band: a little under the horizon. */
+    /** The bottom of the cloud band: a little under the horizon, where the far layer ends. */
     private static float band(SkyFrame frame) {
         return Math.max(1, Math.min(frame.height, frame.projection.horizonY * 1.05f));
     }
 
     /**
-     * The live clouds' opacity, 0 to 1, at each cell of a {@code w} x {@code h} grid over the frame, where
-     * they are now in their drift; null without clouds. SunRays lets the sun's light through the gaps.
+     * The live clouds' opacity, 0 to 1, at each cell of a {@code w} x {@code h} grid over the frame, both
+     * layers where they are now in their drift; null without clouds. SunRays lets the sun's light through
+     * the gaps.
      */
     float[] cover(SkyFrame frame, int w, int h) {
         if (fx.clouds <= 0.05f || cloudAlpha == null) return null;
-        float band = band(frame);
-        float tile = frame.width * 0.8f;
         float opacity = fx.clouds * CLOUD_OPACITY;
+        float horizon = frame.projection.horizonY;
         float[] out = new float[w * h];
         for (int y = 0; y < h; y++) {
             float sy = (y + 0.5f) * frame.height / h;
-            if (sy >= band) break;
-            int v = Math.min(TEXTURE_H - 1, (int) (sy / band * TEXTURE_H));
             for (int x = 0; x < w; x++) {
-                float t = (((x + 0.5f) * frame.width / w - cloudOffset) % tile + tile) % tile;
-                int u = Math.min(TEXTURE_W - 1, (int) (t / tile * TEXTURE_W));
-                out[y * w + x] = (cloudAlpha[v * TEXTURE_W + u] & 0xFF) / 255f * opacity;
+                float sx = (x + 0.5f) * frame.width / w;
+                float clear = 1;
+                for (Clouds layer : layers) clear *= 1 - opacity * alpha(layer, sx, sy, frame.width, horizon);
+                out[y * w + x] = 1 - clear;
             }
         }
         return out;
     }
 
-    /** The cloud texture tiled across the sky above the horizon, sliding with the wind. */
+    /** The texture's alpha, 0 to 1, of {@code layer} at surface point x, y where its drift has it now. */
+    private float alpha(Clouds layer, float x, float y, int width, float horizon) {
+        float top = layer.top * horizon;
+        float bottom = layer.bottom * horizon;
+        if (y < top || y >= bottom) return 0;
+        float tile = layer.tile * width;
+        float t = ((x - layer.offset) % tile + tile) % tile;
+        int u = Math.min(TEXTURE_W - 1, (int) (t / tile * TEXTURE_W));
+        int v = Math.min(TEXTURE_H - 1, (int) ((y - top) / (bottom - top) * TEXTURE_H));
+        return (cloudAlpha[v * TEXTURE_W + u] & 0xFF) / 255f;
+    }
+
+    /** The two layers of the cloud texture tiled across the sky, each sliding with the wind at its own speed. */
     private void drawClouds(Canvas canvas, SkyFrame frame, float dt, float u) {
         float band = band(frame);
-        float tile = frame.width * 0.8f;
+        float horizon = frame.projection.horizonY;
         // At least a slow drift: a dead-still cloud reads as part of the picture.
         float drift = fx.windDx == 0 ? 2 * u : fx.windDx * frame.projection.scale;
-        cloudOffset = ((cloudOffset + drift * dt) % tile + tile) % tile;
         int saved = canvas.saveLayer(0, 0, frame.width, band, null);
         bitmapPaint.setColor(cloudColor);
         bitmapPaint.setAlpha(Math.round(fx.clouds * CLOUD_OPACITY * 255));
-        for (float x = cloudOffset - tile; x < frame.width; x += tile) {
-            dst.set(x, 0, x + tile, band);
-            canvas.drawBitmap(cloudTexture, null, dst, bitmapPaint);
+        for (Clouds layer : layers) {
+            float tile = layer.tile * frame.width;
+            layer.offset = ((layer.offset + drift * layer.speed * dt) % tile + tile) % tile;
+            for (float x = layer.offset - tile; x < frame.width; x += tile) {
+                dst.set(x, layer.top * horizon, x + tile, layer.bottom * horizon);
+                canvas.drawBitmap(cloudTexture, null, dst, bitmapPaint);
+            }
         }
         bitmapPaint.setAlpha(255);
         for (Paint light : cloudLights) canvas.drawRect(0, 0, frame.width, band, light);
-        dst.set(0, 0, frame.width, frame.height);
-        frame.sky.keep(canvas, dst);
+        frame.keepSky(canvas);
         canvas.restoreToCount(saved);
     }
 
@@ -224,12 +258,17 @@ final class WeatherLayer {
                 canvas.drawCircle(x + shift, y, radius, blob);
             }
         }
+        // The layers end mid-sky: their top and bottom rows fade out, so no straight edge shows.
+        Paint fade = new Paint();
+        fade.setShader(new LinearGradient(0, 0, 0, TEXTURE_H, new int[]{0, 0xFF000000, 0xFF000000, 0},
+                new float[]{0, 0.25f, 0.75f, 1}, Shader.TileMode.CLAMP));
+        fade.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+        canvas.drawRect(0, 0, TEXTURE_W, TEXTURE_H, fade);
         return texture;
     }
 
-    /** Frames should come this often, in milliseconds; 0 when nothing moves. */
-    long frameDelay(boolean twinkle) {
-        if (fx.animated()) return 40;
-        return twinkle ? 250 : 0;
+    /** Frames should come this often, in milliseconds: 15 a second, 25 while rain or snow falls. */
+    long frameDelay() {
+        return fx.rainDrops > 0 || fx.snowFlakes > 0 || fx.storm ? 40 : 66;
     }
 }

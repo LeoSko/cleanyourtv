@@ -11,8 +11,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * The live sky on any Canvas (docs/live-sky.md): composes SkyFrame's static picture on a worker once a
- * minute, then draws it with the twinkling stars and WeatherLayer every frame. It knows nothing of the
+ * The live sky on any Canvas (docs/live-sky.md): composes SkyFrame's layers on a worker once a minute,
+ * then every frame draws them through the camera's drift and the flow of the picture's clouds (SkyMotion),
+ * with the twinkling stars, WeatherLayer and the sun's rays. It knows nothing of the
  * launcher: a View on Home or a WallpaperService engine hosts it, calls {@link #draw} and asks
  * {@link #frameDelay} when to draw again.
  *
@@ -49,15 +50,15 @@ public final class SkyRenderer {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final WeatherLayer weather = new WeatherLayer();
     private final Paint starPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint picturePaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     /** Worker side: the frame being composed into. */
     private SkyFrame working;
-    /** Main side: the frame on screen and its picture. */
+    /** Main side: the frame on screen and the index of its composition on screen, -1 before the first. */
     private SkyFrame shownFrame;
-    private Bitmap shown;
+    private int shown = -1;
+    /** The way the wind carries the picture's clouds, +1 or -1. */
+    private float flowDir = 1;
     private SkyBodies.Stars stars;
     private SunRays rays;
-    private static final long SHINE_FRAME_MS = 66;
     /** How often the rays follow the drifting clouds, in milliseconds. */
     private static final long RAYS_MS = 1000;
     private long raysAt;
@@ -98,27 +99,28 @@ public final class SkyRenderer {
         SkyModel.Effects fx = r.weather == null ? SkyModel.CALM : SkyModel.effects(r.weather, facing);
         SkyBodies.Stars list = new SkyBodies.Stars(catalog.size());
         SkyFrame frame = working;
-        Bitmap picture = frame == null ? null : frame.compose(r.millis, lat, lon, fx, list);
+        int index = frame == null ? -1 : frame.compose(r.millis, lat, lon, fx, list);
         // One line a minute: what the frame shows can be checked over logcat against the clock.
-        if (picture != null) {
+        if (index >= 0) {
             Log.i(TAG, String.format(java.util.Locale.ROOT, "frame %s rev %d at %d: sun %.1f/%.0f, %s, glow %.2f, clouds %.2f",
                     r.pack.dir.getName(), r.pack.rev, r.millis, frame.sun.alt, frame.sun.az, frame.blend, frame.glow.strength, fx.clouds));
         }
         SkyFrame retired = old;
         SunRays shine = frame == null ? null : frame.rays;
-        main.post(() -> handOver(frame, picture, list, fx, shine, retired));
+        main.post(() -> handOver(frame, index, list, fx, shine, retired));
     }
 
     /** Main thread: the finished frame goes on screen, the frame it replaces is freed. */
-    private void handOver(SkyFrame frame, Bitmap picture, SkyBodies.Stars list, SkyModel.Effects fx,
+    private void handOver(SkyFrame frame, int index, SkyBodies.Stars list, SkyModel.Effects fx,
                           SunRays shine, SkyFrame retired) {
         busy = false;
-        if (picture != null) {
+        if (index >= 0) {
             shownFrame = frame;
-            shown = picture;
+            shown = index;
             stars = list;
             rays = shine;
-            weather.set(fx, frame, picture);
+            flowDir = fx.windDx < 0 ? -1 : 1;
+            weather.set(fx, frame, frame.picture(index));
         }
         if (retired != null) {
             if (retired == shownFrame) shownFrame = null;
@@ -134,14 +136,13 @@ public final class SkyRenderer {
 
     /** A frame is ready: the host can hide its plain wallpaper. */
     public boolean ready() {
-        return shown != null && shownFrame != null;
+        return shown >= 0 && shownFrame != null;
     }
 
     /** Main thread; {@code uptime} in milliseconds drives the animation. */
     public void draw(Canvas canvas, long uptime) {
         if (!ready()) return;
-        canvas.drawBitmap(shown, 0, 0, picturePaint);
-        stars.draw(canvas, starPaint, uptime);
+        shownFrame.draw(canvas, shown, stars, starPaint, uptime, flowDir);
         weather.draw(canvas, shownFrame, uptime);
         if (rays == null) return;
         rays.draw(canvas, uptime);
@@ -173,12 +174,9 @@ public final class SkyRenderer {
         return ready() ? shownFrame.light : null;
     }
 
-    /** Milliseconds until the next frame should be drawn; 0 when the picture stands still. */
+    /** Milliseconds until the next frame should be drawn; 0 before the first frame. The picture never stands still. */
     public long frameDelay() {
-        if (!ready()) return 0;
-        long delay = weather.frameDelay(stars.count > 0);
-        // The shine moves slowly: 15 frames a second are enough.
-        return rays == null ? delay : delay == 0 ? SHINE_FRAME_MS : Math.min(delay, SHINE_FRAME_MS);
+        return ready() ? weather.frameDelay() : 0;
     }
 
     void close() {
