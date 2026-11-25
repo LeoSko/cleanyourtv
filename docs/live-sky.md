@@ -89,7 +89,8 @@ Location: the launcher's `weather_location` (Limassol, 34.7030,33.0502).
 Open-Meteo current values every 10 minutes: `weather_code`, `cloud_cover`, `precipitation`, `rain`,
 `snowfall`, `wind_speed_10m`, `wind_direction_10m`, `visibility`, `temperature_2m`.
 
-- Clouds: drifting cloud layer in the sky, opacity from `cloud_cover`, speed and direction from the wind.
+- Clouds: two drifting cloud layers in the sky, opacity from `cloud_cover`, speed and direction from the
+  wind (see Motion).
   Overcast also hides the stars and the bodies and dims the picture.
 - Rain, drizzle, showers: falling streaks, count from `precipitation`, slant from the wind.
 - Snow: slow flakes.
@@ -118,11 +119,58 @@ serves it at `/api/tv/device/sky/web/index.html?token=T&facing=270`, so every ro
 - The index every 5 minutes, the weather every 10, a new frame every minute. The `_4k` pictures load when
   the screen is wider than 2000 device pixels.
 
+## Motion
+
+The picture is never still (FLEET-507). Three motions run all the time, time-based, while the screen shows the
+sky. All numbers are fractions of the surface width `W`, height `H` and horizon line `hY = horizon * H`.
+
+### Camera parallax
+
+A slow camera drift moves near land more than far land. `d` is `depth.png` (0 far, 1 near), blurred by about
+1.5 px of the map. The sky has depth 0, so the sun, the moon, the stars and the sky stay at their real positions.
+
+- Path: `m(t) = (sin(2 pi t / 47 s), sin(2 pi t / 71 s + 1.3))`, a Lissajous curve that never repeats exactly.
+- Amplitude: `a = (0.008, 0.004 * W / H)` in uv units (0.8 % of the width across, half of that in height).
+- The shown pixel at `uv` takes the picture at `s = 0.5 + (uv - 0.5) * (1 - 2 a d) + a * m(t) * d`, with `d`
+  read at `s` (fixed-point loop, 4 steps on the web). The `(1 - 2 a d)` term zooms near land a little, so the
+  shift never reads outside the picture.
+- The sky mask moves with the land (read at `s`): the bodies, the clouds and the rays stay behind the hills.
+- The projector and the phone draw the warp as a mesh. Each vertex at `src` goes to
+  `0.5 + (src - 0.5 - a * m(t) * d) / (1 - 2 a d)`, with `d` read at the vertex.
+
+### Clouds of the picture
+
+The clouds in the photo drift sideways with the wind. Clouds near the horizon are far and move slowly on
+screen, clouds overhead move fastest. The speed of a row is `v(y) = V * dir * max(0, hY - y) / hY`, with
+`V = 0.0015 W` per second and `dir` the sign of the wind across the view (`windDx`), `+1` without wind.
+
+- Two-phase flow (Valve water flow): phase `p_k = fract(t / T + o + k / 2)` for `k = 0, 1`, `T = 10 s`. Each
+  phase reads the picture shifted back by `v(y) * p_k * T` and weighs `w_k = 1 - |1 - 2 p_k|` (they sum to 1).
+- `o` is a smooth noise of the position, so the two phases do not swap everywhere at once.
+- Only where `sky.png` says sky: the land does not flow.
+
+### Weather clouds
+
+Two layers of the cloud texture, each sliding with the wind at its own speed, both cut by the sky mask:
+
+| Layer | Rows (of `hY`) | Tile width | Speed (of the wind drift) | Opacity (of cover x 0.6) |
+| --- | --- | --- | --- | --- |
+| Far, low | 0.35 to 1.05 | 0.45 W | 0.45 | 0.55 |
+| Near, high | 0 to 0.8 | 1.1 W | 1.5 | 0.55 |
+
+The rays read the cover of both layers.
+
+### Frame rate
+
+- PC web page: 20 frames a second (40 ms under rain or snow).
+- Projector and phone: 15 frames a second (40 ms under rain or snow).
+- No frames while the screen does not show the sky: Lively pauses the page, Home is not on screen, or the phone
+  wallpaper is hidden.
+
 ## Cost on the projector
 
 The static layers (blended picture, sky bodies, stars) compose into one bitmap once a minute. Only the
-weather layers and the star twinkle animate on top, and only while Home is on screen. Without rain, snow,
-fog or clouds the frame rate drops to a few frames per second.
+weather layers, the star twinkle and the motion (see Motion) animate on top, and only while Home is on screen.
 
 ## Home PC pipeline
 
