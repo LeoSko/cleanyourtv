@@ -13,6 +13,9 @@ package com.gathin.sky;
  * second count would step visibly.
  */
 final class SkyMotion {
+    /** The erosion of the sky in {@link #flowMask}, in map pixels. */
+    static final int ERODE = 3;
+
     /** Grid cells on the long and on the short side of the surface. */
     private static final int LONG_CELLS = 96;
     private static final int SHORT_CELLS = 54;
@@ -148,5 +151,65 @@ final class SkyMotion {
     /** The weight of a phase at {@code p}: 0 when it jumps back, 1 half way; the two phases sum to 1. */
     static float weight(float p) {
         return 1 - Math.abs(1 - 2 * p);
+    }
+
+    /**
+     * The flow mask of a {@code w} x {@code h} sky map and the picture's ARGB pixels at the same size: open sky
+     * eroded by {@link #ERODE} map pixels, smoothstep(0.92, 1), times 1 - smoothstep(10, 25) of the darkness
+     * detail. The darkness is how far max(R, G, B) falls under its blur (three box passes, about a 3 px
+     * Gaussian), spread by 2 pixels: trees, branches and rock are dark in every channel, the blue sky beside a
+     * soft cloud edge is not.
+     */
+    static byte[] flowMask(byte[] sky, int[] rgb, int w, int h) {
+        float[] value = new float[w * h];
+        float[] open = new float[w * h];
+        for (int i = 0; i < value.length; i++) {
+            int c = rgb[i];
+            value[i] = Math.max((c >> 16) & 0xFF, Math.max((c >> 8) & 0xFF, c & 0xFF));
+            open[i] = (sky[i] & 0xFF) / 255f;
+        }
+        float[] blurred = value;
+        for (int pass = 0; pass < 3; pass++) blurred = spread(blurred, w, h, 2, 0);
+        float[] dark = new float[w * h];
+        for (int i = 0; i < dark.length; i++) dark[i] = Math.max(0, blurred[i] - value[i]);
+        float[] eroded = spread(open, w, h, ERODE, -1);
+        float[] detail = spread(dark, w, h, 2, 1);
+        byte[] out = new byte[w * h];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = (byte) Math.round(255 * smooth(0.92f, 1, eroded[i]) * (1 - smooth(10, 25, detail[i])));
+        }
+        return out;
+    }
+
+    /**
+     * {@code map} spread over {@code r} pixels on each axis, edges clamped: the least value for {@code pick} -1,
+     * the most for 1, the mean (a box blur) for 0.
+     */
+    private static float[] spread(float[] map, int w, int h, int r, int pick) {
+        return pass(pass(map, w, h, r, pick, true), w, h, r, pick, false);
+    }
+
+    /** One axis of {@link #spread}: along the rows when {@code across}, else down the columns. */
+    private static float[] pass(float[] map, int w, int h, int r, int pick, boolean across) {
+        float[] out = new float[map.length];
+        int count = across ? w : h;
+        int step = across ? 1 : w;
+        for (int line = 0; line < (across ? h : w); line++) {
+            int start = across ? line * w : line;
+            for (int at = 0; at < count; at++) {
+                float result = pick < 0 ? Float.MAX_VALUE : pick > 0 ? -Float.MAX_VALUE : 0;
+                for (int k = at - r; k <= at + r; k++) {
+                    float value = map[start + Math.max(0, Math.min(count - 1, k)) * step];
+                    result = pick < 0 ? Math.min(result, value) : pick > 0 ? Math.max(result, value) : result + value;
+                }
+                out[start + at * step] = pick == 0 ? result / (2 * r + 1) : result;
+            }
+        }
+        return out;
+    }
+
+    private static float smooth(float a, float b, float x) {
+        float t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+        return t * t * (3 - 2 * t);
     }
 }

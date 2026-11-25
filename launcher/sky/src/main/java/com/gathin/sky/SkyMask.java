@@ -26,8 +26,6 @@ import java.nio.ByteBuffer;
 final class SkyMask {
     private static final Paint KEEP = mode(PorterDuff.Mode.DST_IN);
     private static final Paint REMOVE = mode(PorterDuff.Mode.DST_OUT);
-    /** The erosion of {@link #open}, in map pixels. */
-    private static final int ERODE = 3;
 
     final Bitmap bitmap;
     private final byte[] values;
@@ -78,23 +76,20 @@ final class SkyMask {
     }
 
     /**
-     * Open sky far from any land: the map's least value within {@link #ERODE} pixels (a min filter), then
-     * smoothstep(0.92, 1). The soft rim of sky.png covers branches and tree crowns, and they must not flow
-     * with the clouds. Null as {@link #load}.
+     * Where the picture may flow (docs/live-sky.md, Clouds of the picture), from this sky mask and the pack's
+     * {@code day} picture: open sky 3 map pixels from land, and nothing near a spot darker than its
+     * surroundings. sky.png counts fog as sky, also with trees in it (FLEET-507). Null as {@link #load}, or
+     * when the picture does not decode.
      */
-    SkyMask open() {
-        byte[] across = new byte[values.length];
-        for (int v = 0; v < height; v++) {
-            for (int u = 0; u < width; u++) across[v * width + u] = (byte) least(values, u, v, ERODE, 0);
-        }
-        byte[] open = new byte[values.length];
-        for (int v = 0; v < height; v++) {
-            for (int u = 0; u < width; u++) {
-                float t = Math.max(0, Math.min(1, (least(across, u, v, 0, ERODE) / 255f - 0.92f) / 0.08f));
-                open[v * width + u] = (byte) Math.round(255 * t * t * (3 - 2 * t));
-            }
-        }
-        return of(open, width, height, crop);
+    SkyMask flow(File day) {
+        Bitmap decoded = Bitmaps.decode(day, width, height);
+        if (decoded == null) return null;
+        Bitmap small = Bitmap.createScaledBitmap(decoded, width, height, true);
+        int[] rgb = new int[width * height];
+        small.getPixels(rgb, 0, width, 0, 0, width, height);
+        if (small != decoded) small.recycle();
+        decoded.recycle();
+        return of(SkyMotion.flowMask(values, rgb, width, height), width, height, crop);
     }
 
     /** The least of {@code map} within {@code ru} columns and {@code rv} rows of u, v, 0 to 255; edges clamp. */

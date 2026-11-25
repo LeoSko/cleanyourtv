@@ -88,7 +88,7 @@ final class SkyFrame {
         float[] crop = SkyModel.crop(16 / 9f, width, height);
         SkyMask sky = SkyMask.load(pack.file(SkyPack.SKY), false, crop);
         SkyMask fog = SkyMask.load(pack.file(SkyPack.DEPTH), true, crop);
-        SkyMask open = sky == null ? null : sky.open();
+        SkyMask open = sky == null ? null : sky.flow(pack.file("day.jpg"));
         if (open == null || fog == null) {
             for (SkyMask mask : new SkyMask[]{sky, open, fog}) {
                 if (mask != null) mask.recycle();
