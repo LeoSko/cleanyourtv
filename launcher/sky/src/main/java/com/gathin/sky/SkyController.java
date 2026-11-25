@@ -11,6 +11,8 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -38,6 +40,12 @@ public final class SkyController {
     private static final long CURRENT_MS = 30_000L;
     /** On a resume, a look at the index older than this one is repeated at once. */
     private static final long RESUME_PACK_MS = 60_000L;
+    /**
+     * The last picture the bridge named, in root: a new Home (it is created again on a return from some apps)
+     * starts from it, not from the host's picture of the day, which may have no pack yet. Without it the plain
+     * Home and the focused app's colour showed until the bridge answered (FLEET-488).
+     */
+    private static final String SHARED_FILE = "shared.txt";
     /** The reading a weather override edits when no real one came in yet. */
     private static final OpenMeteo.Current MILD = new OpenMeteo.Current(18, 0, true, 0, 0, 0, 0, 0, 50_000);
 
@@ -78,6 +86,22 @@ public final class SkyController {
         this.token = token;
         this.listener = listener;
         renderer = new SkyRenderer(stars, at[0], at[1], facing, this::frameReady);
+        String last = lastShared(root);
+        if (!last.isEmpty()) {
+            id = last;
+            shared = true;
+        }
+    }
+
+    /** The picture the bridge named last, if its pack is on disk; empty for none. */
+    static String lastShared(File root) {
+        try {
+            String last = new String(Files.readAllBytes(new File(root, SHARED_FILE).toPath()),
+                    StandardCharsets.UTF_8).trim();
+            return !last.isEmpty() && new File(root, last).isDirectory() ? last : "";
+        } catch (IOException e) {
+            return "";
+        }
     }
 
     /**
@@ -226,6 +250,9 @@ public final class SkyController {
                 String url = bridge + "/api/tv/device/sky/" + (next ? "next" : "current") + "?token=" + token;
                 String body = next ? Net.post(url, "application/json", "{}", null) : Net.get(url);
                 named = new JSONObject(body).optString("id", "");
+                if (!named.isEmpty() && !"null".equals(named) && root.isDirectory()) {
+                    Files.write(new File(root, SHARED_FILE).toPath(), named.getBytes(StandardCharsets.UTF_8));
+                }
             } catch (IOException | JSONException e) {
                 Log.d(TAG, "shared picture: " + e);
             }
