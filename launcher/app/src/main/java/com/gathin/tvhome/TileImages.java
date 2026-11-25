@@ -28,6 +28,9 @@ final class TileImages {
     /** The tiles' colours before Home hears the background's: the last ones, kept over a restart. */
     private static final Palette FIRST = new Palette(0xFFF2EEE6, 0xFF202226);
 
+    /** The frost bitmap's scale over the sample. */
+    private static final int FROST = 4;
+
     private final Context ctx;
     private final File bannerDir;
     private final boolean art;
@@ -83,11 +86,19 @@ final class TileImages {
         return backdrop;
     }
 
+    /** The frost: the sample at four times its size, blurred, so the stretch to the screen shows no blocks. */
     private static Bitmap backdrop(Palette p) {
-        if (p.sample == null || p.sample.length != Palette.SAMPLE_W * Palette.SAMPLE_H) return null;
-        Bitmap b = Bitmap.createBitmap(Palette.SAMPLE_W, Palette.SAMPLE_H, Bitmap.Config.ARGB_8888);
-        b.setPixels(p.sample, 0, Palette.SAMPLE_W, 0, 0, Palette.SAMPLE_W, Palette.SAMPLE_H);
-        return b;
+        int w = Palette.SAMPLE_W, h = Palette.SAMPLE_H;
+        if (p.sample == null || p.sample.length != w * h) return null;
+        Bitmap small = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        small.setPixels(p.sample, 0, w, 0, 0, w, h);
+        Bitmap big = Bitmap.createScaledBitmap(small, w * FROST, h * FROST, true);
+        small.recycle();
+        int[] px = new int[w * FROST * h * FROST];
+        big.getPixels(px, 0, w * FROST, 0, 0, w * FROST, h * FROST);
+        for (int pass = 0; pass < 3; pass++) px = Frost.blur(px, w * FROST, h * FROST, FROST);
+        big.setPixels(px, 0, w * FROST, 0, 0, w * FROST, h * FROST);
+        return big;
     }
 
     /** The sample as Base64 of its RGB bytes, for the preferences; empty for none. */

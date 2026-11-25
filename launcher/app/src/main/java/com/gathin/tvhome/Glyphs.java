@@ -71,11 +71,12 @@ final class Glyphs {
     }
 
     private static void kite(Canvas c, Paint line, Paint accent) {
-        diamond(c, 12, 4.6f, 3.4f, line);
-        diamond(c, 5.4f, 12, 3.4f, line);
-        diamond(c, 12, 19.4f, 3.4f, line);
-        diamond(c, 15.6f, 12, 3.4f, accent);
+        diamond(c, 13.5f, 12, 4.6f, accent);
+        diamond(c, 13.5f, 4, 2.8f, line);
+        diamond(c, 13.5f, 20, 2.8f, line);
+        diamond(c, 5, 12, 2.8f, line);
     }
+
 
     private static void waves(Canvas c, Paint line, Paint accent) {
         Paint open = stroke(accent);
@@ -177,7 +178,7 @@ final class Glyphs {
         c.drawCircle(13.2f, 11.6f, 2.6f, accent);
         c.drawLine(3.8f, 8.6f, 1.6f, 6.2f, line);
         c.drawLine(4.6f, 7.2f, 3.4f, 4.2f, line);
-        c.drawLine(15.5f, 19, 19.5f, 21, line);
+        c.drawLine(18.5f, 9.2f, 20.6f, 6.4f, line);
     }
 
     private static void gear(Canvas c, Paint line, Paint accent) {
