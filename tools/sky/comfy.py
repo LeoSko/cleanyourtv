@@ -23,26 +23,28 @@ SIGMAS = (
 )
 KEEP = (
     " Keep every object, the framing, the camera position and the composition exactly as they are."
-    " No sun disc, no moon and no stars in the sky. Add nothing that is not in the photograph: no buildings,"
-    " houses, city, street lights, land or animals."
+    " Add nothing that is not in the photograph: no buildings, houses, city, street lights, land or animals."
 )
+# Any mention of the sun, even "no sun disc", paints one (FLEET-350, FLEET-354): the dusk prompt names no sun.
+NO_SKY_BODIES = " No sun disc, no moon and no stars in the sky."
 # Comfy-Org/Real-ESRGAN_repackaged, in ComfyUI/models/upscale_models.
 UPSCALER = "RealESRGAN_x4plus.safetensors"
 # The launcher draws the real sun, moon and stars: the variants only carry the light and the mood.
 PROMPTS = {
     "dawn": "Edit <Picture 1>. The same photograph at sunrise. The sun is just below the left edge of the"
     " frame, so warm golden light comes from the left and long soft shadows fall to the right. The sky"
-    " is pale pink and orange near the horizon." + KEEP,
-    "dusk": "Edit <Picture 1>. The same photograph at sunset. The sun is just below the right edge of the"
-    " frame, so warm orange light comes from the right and long shadows fall to the left. The sky glows"
-    " orange and red near the horizon." + KEEP,
+    " is pale pink and orange near the horizon." + NO_SKY_BODIES + KEEP,
+    "dusk": "Edit <Picture 1>. The same photograph in the evening, at the end of the day. Warm orange light"
+    " comes low from the right, so long shadows fall to the left. The sky glows orange and red near the"
+    " horizon." + KEEP,
     "blue": "Edit <Picture 1>. The same photograph at blue hour, twenty minutes after sunset. Deep blue sky"
     " with a faint warm glow at the horizon, cool blue shading, and street lights and windows that just"
-    " came on, only where the photograph already has them." + KEEP,
+    " came on, only where the photograph already has them." + NO_SKY_BODIES + KEEP,
     "night": "Edit <Picture 1>. The same photograph late at night under a clear starless sky. Dark navy"
     " sky, and the land in cool, desaturated blue-grey moonlight: rocks, plants and ground lose their"
     " daytime colour and no red or orange glow remains on them. Warm lit windows, street lights and"
     " lamps only where the photograph already has them. Unlit nature stays dark."
+    + NO_SKY_BODIES
     + KEEP,
 }
 # The wide (32:9) day picture for two side-by-side screens. The edit gets the 16:9 picture and a 32:9 output
