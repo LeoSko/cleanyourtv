@@ -4,6 +4,11 @@
 # report) must draw the night picture's colour: sky chroma within 0.03 of night.jpg, blue above red.
 set -e
 cd ~/git/cleanyourtv
+# Do not take the projector from someone using it: up and another app in front -> stop.
+if ping -c1 -W2 192.168.10.81 >/dev/null; then
+  front=$(cd ~/git/cleanyourtv && TV_HOST=192.168.10.81 TV_PORT=5555 tools/venv/bin/python -I tools/tv.py "dumpsys activity activities | grep -m1 ResumedActivity" 2>/dev/null)
+  case "$front" in *com.gathin.tvhome*|*Somnambulator*|*DreamActivity*|"") ;; *) echo "projector in use: $front"; exit 3;; esac
+fi
 ha() { python3 -c "
 import json,sys,urllib.request; c=json.load(open('$HOME/.agent-mesh/config.json'))
 r=urllib.request.Request('http://192.168.2.179:8123/api/services/script/'+sys.argv[1], data=b'{}', headers={'Authorization':'Bearer '+c['ha_token'],'Content-Type':'application/json'})
