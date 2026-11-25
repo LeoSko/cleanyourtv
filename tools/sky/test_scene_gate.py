@@ -1,4 +1,5 @@
-"""An edit that paints another scene is not a time-of-day variant: the pack gets the graded photo (FLEET-413).
+"""An edit that paints another scene (FLEET-413), or a sun at dawn or dusk (FLEET-354), is not a time-of-day
+variant: the pack gets the graded photo.
 
 tools/sky/.venv/bin/python -m pytest tools/sky/test_scene_gate.py
 """
@@ -11,6 +12,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import edits
 import make_packs
 
 
@@ -31,13 +33,14 @@ class Editor:
         return buf.getvalue()
 
 
-def run(tmp_path, monkeypatch, same: bool):
+def run(tmp_path, monkeypatch, same: bool, sun: bool = False):
     ramp = np.linspace(40, 220, 96, dtype=np.float32)
     day = Image.fromarray(
         np.stack([np.tile(ramp, (54, 1))] * 3, axis=2).astype(np.uint8)
     )
     monkeypatch.setattr(make_packs, "gpu_yield", lambda: False)
-    monkeypatch.setattr(make_packs, "same_scene", lambda _day, _variant: same)
+    monkeypatch.setattr(edits, "same_scene", lambda _day, _variant: same)
+    monkeypatch.setattr(edits, "shows_sun", lambda _variant: sun)
     monkeypatch.setattr(make_packs.layers, "align", lambda edited, _day: (edited, 1.0))
     sky = np.full((54, 96), 255, np.uint8)
     monkeypatch.setattr(make_packs.layers, "sky_mask", lambda _image: sky)
@@ -60,3 +63,13 @@ def test_an_edit_with_the_same_scene_is_kept_at_the_first_seed(tmp_path, monkeyp
     assert server.edits == len(make_packs.GRADE)
     night = np.asarray(Image.open(tmp_path / "night_4k.jpg"), np.float32)
     assert np.abs(night - day).mean() < 12
+
+
+def test_a_dawn_or_dusk_edit_that_paints_a_sun_gives_the_graded_photo(tmp_path, monkeypatch):
+    day, server = run(tmp_path, monkeypatch, same=True, sun=True)
+    sunless = len(make_packs.SUNLESS)
+    assert server.edits == make_packs.TRIES * sunless + len(make_packs.GRADE) - sunless
+    dusk = np.asarray(Image.open(tmp_path / "dusk_4k.jpg"), np.float32)
+    assert np.abs(dusk - day * make_packs.GRADE["dusk"]).mean() < 12
+    night = np.asarray(Image.open(tmp_path / "night_4k.jpg"), np.float32)
+    assert np.abs(night - day).mean() < 12, "a night edit is not asked about the sun"

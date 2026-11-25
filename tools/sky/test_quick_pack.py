@@ -29,7 +29,7 @@ def fake_run(tmp_path, monkeypatch):
     monkeypatch.setattr(make_packs, "LEASE", list(make_packs.LEASE))   # main() sets the new picture's prio in it
     monkeypatch.setattr(make_packs, "pictures", lambda: {"NewPic": "https://bing/x"})
     photo = Image.fromarray((np.random.default_rng(1).random((216, 384, 3)) * 255).astype(np.uint8))
-    monkeypatch.setattr(make_packs, "source_image", lambda pid, url: photo)
+    monkeypatch.setattr(make_packs, "source_image", lambda pack, url, size: photo)
     devices = []
 
     def sky_mask(image):
@@ -72,7 +72,7 @@ def test_new_picture_is_published_while_a_better_job_holds_the_gpu(tmp_path, mon
 
 def test_the_full_pack_replaces_the_quick_one(tmp_path, monkeypatch):
     devices, uploads = fake_run(tmp_path, monkeypatch)
-    quick = make_packs.quick_pack("NewPic", make_packs.source_image("NewPic", ""))
+    quick = make_packs.quick_pack("NewPic", make_packs.source_image(make_packs.WORK / "NewPic", "", make_packs.FULL))
     make_packs.publish_scene(quick)
     quick_rev = json.loads((quick / "scene.json").read_text())["rev"]
     # The full pack with no wide set: its own rev is 1, the quick pack's is 2.

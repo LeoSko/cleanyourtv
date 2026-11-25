@@ -1,5 +1,5 @@
-"""Questions to the local vision model (Ollama) about the sky pictures: the time of day of a photo, and whether
-an edit keeps the photo's scene."""
+"""Questions to the local vision model (Ollama) about the sky pictures: the time of day of a photo, whether
+an edit keeps the photo's scene, and whether it paints a sun."""
 
 import base64
 import io
@@ -66,3 +66,13 @@ def same_scene(day: np.ndarray, variant: np.ndarray) -> bool:
         Image.fromarray(day),
         Image.fromarray(variant),
     ).startswith("same")
+
+
+def shows_sun(variant: np.ndarray) -> bool:
+    """Whether the edit shows the sun's disc, by the local vision model. The launcher draws the real sun, so a
+    painted one shows two; a dawn or dusk prompt paints one whatever it says about the sun (FLEET-354)."""
+    return ask_vision(
+        "Look at the sky in this photo. Is the sun itself visible: a bright round disc or a half disc on the"
+        " horizon, not only a glow or bright clouds? Answer with one word: yes or no.",
+        Image.fromarray(variant),
+    ).startswith("yes")

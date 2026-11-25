@@ -12,11 +12,11 @@ and with a game or a better job asking it stops before the next edit.
 import argparse
 import io
 import json
+import logging
 import os
 import shutil
 import subprocess
 import sys
-import urllib.request
 from pathlib import Path
 
 import numpy as np
@@ -25,10 +25,11 @@ from PIL import Image, ImageFilter, ImageOps
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import comfy
 import layers
+from bing import pictures, source_image
+from edits import SUNLESS, TRIES, best_edit
 from publish import upload
-from vision import in_daylight, same_scene
+from vision import in_daylight
 
-ARCHIVE = "https://www.bing.com/HPImageArchive.aspx?format=js&n=8&idx=0&mkt=en-US"
 WORK = Path(os.getenv("SKY_WORK_DIR", Path.home() / ".cache/cleanyourtv-sky"))
 # The home-pc GPU broker (FLEET-353): the sky packs take the GPU last (priority 6), for ComfyUI's edit
 # model and the vision model before it. A new picture of the day goes ahead of the kizforge batch
@@ -39,11 +40,8 @@ NEW_PICTURE_PRIO = "4"
 FULL = (3840, 2160)
 # Two 4K screens side by side (the PCs): the wide pack in <pid>/wide.
 WIDE = (7680, 2160)
-EDIT_MEGAPIXELS = 8.0
 # The 16:9 input of the wide outpaint, scaled down: the 32:9 output size (comfy.OUTPAINT_SIZE) is set apart.
 OUTPAINT_MEGAPIXELS = 1.5
-# An edit that re-frames the scene ghosts in the blend; the night's own ECC sits near 0.55-0.6.
-MIN_ECC = 0.45
 # Under this share of sky (a close-up, an indoor scene) a picture is a still pack: the AI time-of-day edits
 # invent a sky and a scene that are not there, so each variant is the photo itself in the light of that
 # time (GRADE). The widening still runs: the side check keeps it to the same subject.
@@ -56,7 +54,6 @@ GRADE = {
     "blue": (0.48, 0.52, 0.73),
     "night": (0.43, 0.50, 0.79),
 }
-TRIES = 3
 # Seeds a picture's widening may take in all: each run tries TRIES new ones until one matches.
 WIDE_TRIES = 12
 # A better job's turn: an OCR batch takes about 15 minutes; a longer one leaves the pictures for the
@@ -68,31 +65,9 @@ QUICK = WORK / ".quick"
 VARIANTS = ("day", *comfy.PROMPTS)
 
 
-def picture_id(urlbase: str) -> str:
-    """The launcher's DailyWallpaper.id: "/th?id=OHR.BrownSloth_EN-US6816754257" to "BrownSloth"."""
-    name = urlbase.split("OHR.", 1)[-1]
-    return name.split("_", 1)[0]
-
-
-def pictures() -> dict[str, str]:
-    with urllib.request.urlopen(ARCHIVE, timeout=30) as r:
-        images = json.loads(r.read())["images"]
-    return {
-        picture_id(i["urlbase"]): "https://www.bing.com" + i["urlbase"] + "_UHD.jpg"
-        for i in images
-    }
-
-
 def gpu_yield() -> bool:
     """True when a game or a better GPU job asks for the GPU: the picture waits for the next run."""
     return subprocess.run([GPU, "yield", *LEASE], check=False).returncode == 0
-
-
-def crop_16_9(image: Image.Image) -> Image.Image:
-    w, h = image.size
-    cw, ch = min(w, h * 16 // 9), min(h, w * 9 // 16)
-    left, top = (w - cw) // 2, (h - ch) // 2
-    return image.crop((left, top, left + cw, top + ch)).resize(FULL, Image.LANCZOS)
 
 
 def save_jpg(pack: Path, name: str, rgb: np.ndarray):
@@ -101,16 +76,6 @@ def save_jpg(pack: Path, name: str, rgb: np.ndarray):
     image.save(pack / f"{name}_4k.jpg", quality=90)
     half = (image.width // 2, image.height // 2)
     image.resize(half, Image.LANCZOS).save(pack / f"{name}.jpg", quality=88)
-
-
-def source_image(pid: str, url: str) -> Image.Image:
-    """The Bing picture, downloaded once into WORK/<pid>, cropped to 16:9 at FULL size."""
-    pack = WORK / pid
-    pack.mkdir(parents=True, exist_ok=True)
-    source = pack / "source.jpg"
-    if not source.is_file():
-        urllib.request.urlretrieve(url, source)
-    return crop_16_9(Image.open(source).convert("RGB"))
 
 
 def make(
@@ -248,7 +213,9 @@ def finish(
             return None
         # A wide picture is twice the edit's size: Real-ESRGAN, not the alignment's Lanczos, fills it.
         size = day_image.size if day_image.width > FULL[0] else None
-        aligned = best_edit(server, uploaded, prompt, seed, day, size)
+        aligned = best_edit(
+            server, uploaded, prompt, seed, day, size, sunless=name in SUNLESS
+        )
         if aligned is None:
             # No edit kept the scene: the photo in the light of that time, as on a still pack.
             print(f"{pack}: {name} graded, no edit kept the scene", flush=True)
@@ -268,40 +235,6 @@ def finish(
         )
     )
     return pack
-
-
-def best_edit(
-    server: comfy.Comfy,
-    uploaded: str,
-    prompt: str,
-    seed: int,
-    day: np.ndarray,
-    size: tuple[int, int] | None = None,
-):
-    """The first of up to TRIES seeds whose edit keeps the framing (ECC >= MIN_ECC) and the scene (same_scene),
-    aligned on day; None when none does."""
-    for attempt in range(TRIES):
-        edited = np.asarray(
-            Image.open(
-                io.BytesIO(
-                    server.edit(
-                        uploaded, prompt, seed + 10 * attempt, EDIT_MEGAPIXELS, size
-                    )
-                )
-            ).convert("RGB")
-        )
-        aligned, score = layers.align(edited, day)
-        if score >= MIN_ECC:
-            # The vision model and the edit model do not fit in VRAM at once.
-            server.free()
-        same = score >= MIN_ECC and same_scene(day, aligned)
-        print(
-            f"edit seed {seed + 10 * attempt}: ECC {score:.3f}, same scene: {same}",
-            flush=True,
-        )
-        if same:
-            return aligned
-    return None
 
 
 def narrow(pid: str) -> bool:
@@ -368,6 +301,8 @@ def quick_pack(pid: str, image: Image.Image) -> Path:
 
 
 def main():
+    # edits.py logs each seed; the journal shows it beside this module's prints.
+    logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--only", help="one picture id")
     ap.add_argument("--no-upload", action="store_true")
@@ -402,7 +337,7 @@ def main():
         # Its own timer: a build of hours in sky-packs holds that unit, and its next hourly start with it.
         for pid, url in new.items():
             if not (QUICK / pid / "scene.json").is_file():
-                pack = quick_pack(pid, source_image(pid, url))
+                pack = quick_pack(pid, source_image(WORK / pid, url, FULL))
                 publish_scene(pack)
                 if not args.no_upload:
                     print(
@@ -422,7 +357,7 @@ def main():
     ).returncode:
         return
     # The vision model runs before ComfyUI starts: both do not fit in VRAM at once.
-    images = {pid: source_image(pid, url) for pid, url in todo.items()}
+    images = {pid: source_image(WORK / pid, url, FULL) for pid, url in todo.items()}
     daylight = {
         pid: (WORK / pid / "day.jpg").is_file() or in_daylight(image)
         for pid, image in images.items()
