@@ -1,10 +1,9 @@
 package com.gathin.sky;
 
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.RadialGradient;
-import android.graphics.RectF;
 import android.graphics.Shader;
 
 /**
@@ -55,13 +54,17 @@ final class SkyBodies {
     private static final float SUN_GLARE = 40;
     private static final int[] PLANET_COLORS = {0xFFFFF4E0, 0xFFFFFFF0, 0xFFFFC09A, 0xFFFFF0D8, 0xFFFFE8B8};
 
-    private final StarCatalog catalog;
-    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path path = new Path();
-    private final RectF oval = new RectF();
+    /** The moon's radius, u: about three times the real 0.26 degree, so its maria still show at 1080p. */
+    private static final float MOON_RADIUS = 8;
 
-    SkyBodies(StarCatalog catalog) {
+    private final StarCatalog catalog;
+    private final float[] moonAlbedo;
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    /** moonAlbedo: MoonDisc.albedo of the moon map, or null for a flat disc. */
+    SkyBodies(StarCatalog catalog, float[] moonAlbedo) {
         this.catalog = catalog;
+        this.moonAlbedo = moonAlbedo;
     }
 
     /**
@@ -124,41 +127,29 @@ final class SkyBodies {
                           double jd, double lat, double lon, float u, float through) {
         Ephemeris.Equatorial moonEq = Ephemeris.moon(jd);
         Ephemeris.Horizontal moon = Ephemeris.topocentric(Ephemeris.horizontal(moonEq, jd, lat, lon), moonEq);
-        float r = 10 * u;
+        float r = MOON_RADIUS * u;
         if (!p.shows(moon, r)) return;
         // A pale disc in the daylight, full strength once the sun is down.
         float alpha = (sunAlt > 0 ? 0.55f : 1f) * through;
         float x = p.x(moon.az);
         float y = p.y(moon.alt);
         double lit = Ephemeris.illumination(moonEq, sunEq);
-        paint.setShader(new RadialGradient(x, y, r * 5, SkyModel.withAlpha(0xFFDDE4F0, (float) (0.35 * lit * alpha)),
+        paint.setShader(new RadialGradient(x, y, r * 3, SkyModel.withAlpha(0xFFDDE4F0, (float) (0.2 * lit * alpha)),
                 0x00DDE4F0, Shader.TileMode.CLAMP));
-        canvas.drawCircle(x, y, r * 5, paint);
+        canvas.drawCircle(x, y, r * 3, paint);
         paint.setShader(null);
-        paint.setColor(SkyModel.withAlpha(0xFF3A4050, 0.5f * alpha));   // earthshine on the dark side
-        canvas.drawCircle(x, y, r, paint);
-        canvas.save();
-        canvas.translate(x, y);
-        canvas.rotate((float) Math.toDegrees(Ephemeris.brightLimbOnScreen(moonEq, sunEq, jd, lat, lon)));
-        paint.setColor(SkyModel.withAlpha(0xFFF4F1E6, alpha));
-        canvas.drawPath(litPart(r, (float) lit), paint);
-        canvas.restore();
-    }
-
-    /**
-     * The lit part of a disc of radius {@code r} with the bright limb toward +x: the limb's half circle,
-     * closed by the terminator, a half ellipse whose width runs from r (new) through 0 (half) to -r (full).
-     */
-    private Path litPart(float r, float lit) {
-        float e = 1 - 2 * lit;
-        path.reset();
-        oval.set(-r, -r, r, r);
-        path.arcTo(oval, -90, 180);
-        float w = Math.max(0.01f, Math.abs(e) * r);
-        oval.set(-w, -r, w, r);
-        path.arcTo(oval, 90, e > 0 ? -180 : 180);
-        path.close();
-        return path;
+        // Earthshine only on a thin crescent in the real night.
+        double earthshine = sunAlt < -6 ? 0.08 * Math.max(0, 1 - lit / 0.3) : 0;
+        int size = MoonDisc.size(r);
+        Bitmap disc = Bitmap.createBitmap(MoonDisc.pixels(r, lit,
+                Ephemeris.brightLimbOnScreen(moonEq, sunEq, jd, lat, lon),
+                Ephemeris.moonOnScreen(0, moonEq, jd, lat, lon), earthshine, moonAlbedo), size, size,
+                Bitmap.Config.ARGB_8888);
+        paint.setColor(0xFFFFFFFF);
+        paint.setAlpha(Math.round(255 * alpha));
+        canvas.drawBitmap(disc, x - size / 2f, y - size / 2f, paint);
+        paint.setAlpha(255);
+        disc.recycle();
     }
 
     /** The stars above the land this minute, into {@code out}. */

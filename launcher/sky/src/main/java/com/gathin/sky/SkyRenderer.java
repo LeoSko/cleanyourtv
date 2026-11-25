@@ -67,9 +67,9 @@ public final class SkyRenderer {
     private Request pending;
 
     /** {@code onFrame} runs on the main thread when a new frame is ready to draw. */
-    SkyRenderer(StarCatalog catalog, double lat, double lon, double facing, Runnable onFrame) {
+    SkyRenderer(StarCatalog catalog, float[] moonAlbedo, double lat, double lon, double facing, Runnable onFrame) {
         this.catalog = catalog;
-        this.bodies = new SkyBodies(catalog);
+        this.bodies = new SkyBodies(catalog, moonAlbedo);
         this.lat = lat;
         this.lon = lon;
         this.facing = facing;

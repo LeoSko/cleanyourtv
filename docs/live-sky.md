@@ -73,7 +73,11 @@ the hills and the buildings cover them as they set.
   than near air. Once a second the live cloud layer, where it has drifted to, blocks that light, so the
   rays break and move with the cloud gaps near the sun. Angular shafts fixed per pack, a 7 s breath, a 23 s sway of a turned copy and a 5 s
   swell of the halo keep it moving slowly; the shine draws at 15 frames a second.
-- Moon: disc with the real phase and the bright limb toward the sun.
+- Moon: 8 u radius (about three times the real 0.26 degree, so its maria show at 1080p), each pixel a point of
+  the sphere lit at the real phase, with the albedo of the LRO near-side map (launcher/sky/src/main/assets/moon.jpg)
+  turned to the moon's north on screen. The unlit side lets the sky through; earthshine shows only on a thin
+  crescent (lit under 0.3) once the sun is 6 degrees down. The launcher (MoonDisc.java) and the web page
+  (bodies.js moonDisc) draw the same pixels.
 - Planets: Mercury, Venus, Mars, Jupiter, Saturn as points sized by magnitude, when the sky is dark enough.
 - Stars: the bright-star catalog to magnitude 4.5, at real positions, with a slow twinkle, when `h` is
   under -6.

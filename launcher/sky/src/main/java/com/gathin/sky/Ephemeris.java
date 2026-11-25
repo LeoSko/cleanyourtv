@@ -127,11 +127,19 @@ final class Ephemeris {
     static double brightLimbOnScreen(Equatorial moon, Equatorial sun, double jd, double lat, double lon) {
         double limb = Math.atan2(cosd(sun.dec) * sind(sun.ra - moon.ra),
                 sind(sun.dec) * cosd(moon.dec) - cosd(sun.dec) * sind(moon.dec) * cosd(sun.ra - moon.ra));
+        return moonOnScreen(limb, moon, jd, lat, lon);
+    }
+
+    /**
+     * Where a position angle on the moon's disc (radians from the celestial north through east) points on the
+     * screen, in radians from the +x axis with y down: turned by the parallactic angle to the zenith.
+     */
+    static double moonOnScreen(double positionAngle, Equatorial moon, double jd, double lat, double lon) {
         double hourAngle = Math.toRadians(siderealTime(jd, lon) - moon.ra);
         double parallactic = Math.atan2(Math.sin(hourAngle),
                 tand(lat) * cosd(moon.dec) - sind(moon.dec) * Math.cos(hourAngle));
         // Counter-clockwise from the zenith toward the east, which is the screen's left.
-        double fromZenith = limb - parallactic;
+        double fromZenith = positionAngle - parallactic;
         return Math.atan2(-Math.cos(fromZenith), -Math.sin(fromZenith));
     }
 

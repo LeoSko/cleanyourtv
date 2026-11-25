@@ -1,6 +1,8 @@
 package com.gathin.sky;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -77,7 +79,7 @@ public final class SkyController {
     private int fixedCode = -1;
     private int fixedClouds = -1;
 
-    private SkyController(StarCatalog stars, double[] at, double facing, File root, String api, String location,
+    private SkyController(StarCatalog stars, float[] moon, double[] at, double facing, File root, String api, String location,
                           String bridge, String token, Listener listener) {
         this.root = root;
         this.api = api;
@@ -85,7 +87,7 @@ public final class SkyController {
         this.bridge = bridge;
         this.token = token;
         this.listener = listener;
-        renderer = new SkyRenderer(stars, at[0], at[1], facing, this::frameReady);
+        renderer = new SkyRenderer(stars, moon, at[0], at[1], facing, this::frameReady);
         String last = lastShared(root);
         if (!last.isEmpty()) {
             id = last;
@@ -113,10 +115,25 @@ public final class SkyController {
                                        String bridge, String token, Listener listener) {
         try (InputStream in = context.getAssets().open(StarCatalog.ASSET)) {
             StarCatalog stars = StarCatalog.read(in);
-            return new SkyController(stars, OpenMeteo.latLon(location), facing, root, api, location,
+            return new SkyController(stars, moonAlbedo(context), OpenMeteo.latLon(location), facing, root, api, location,
                     bridge.trim(), token.trim(), listener);
         } catch (IOException e) {
             Log.w(TAG, "off: " + e);
+            return null;
+        }
+    }
+
+    /** The moon map's albedo (MoonDisc.albedo), or null when the asset does not decode: a flat disc then. */
+    private static float[] moonAlbedo(Context context) {
+        try (InputStream in = context.getAssets().open(MoonDisc.ASSET)) {
+            Bitmap map = BitmapFactory.decodeStream(in);
+            if (map == null) return null;
+            int[] argb = new int[map.getWidth() * map.getHeight()];
+            map.getPixels(argb, 0, map.getWidth(), 0, 0, map.getWidth(), map.getHeight());
+            map.recycle();
+            return MoonDisc.albedo(argb);
+        } catch (IOException e) {
+            Log.w(TAG, "flat moon: " + e);
             return null;
         }
     }

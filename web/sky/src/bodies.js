@@ -67,7 +67,8 @@ function drawSun(ctx, p, sun, through, clear) {
 }
 
 // The moon's near side, lunar longitude and latitude -90 to 90 degrees left to right and top to bottom: NASA
-// SVS CGI Moon Kit (LRO LROC), public domain. build.py puts web/sky/src/moon.jpg here as a data URL.
+// SVS CGI Moon Kit (LRO LROC), public domain. build.py puts launcher/sky/src/main/assets/moon.jpg here as a
+// data URL; the launcher reads the same file (MoonDisc.java).
 const MOON_MAP = /*MOON*/'';
 const moonMap = (() => {
   const image = new Image();
@@ -132,13 +133,14 @@ function drawMoon(ctx, p, sky) {
   const { jd, lat, lon } = sky.place;
   const moonEq = Ephemeris.moon(jd);
   const moon = Ephemeris.topocentric(Ephemeris.horizontal(moonEq, jd, lat, lon), moonEq);
-  const r = 10 * unit(p);
+  // About three times the real 0.26 degree, so the maria still show at 1080p (FLEET-370).
+  const r = 8 * unit(p);
   if (!p.shows(moon, r)) return;
   // A pale disc in the daylight, full strength once the sun is down.
   const alpha = (sky.sunAlt > 0 ? 0.55 : 1) * sky.through;
   const x = p.x(moon.az), y = p.y(moon.alt);
   const lit = Ephemeris.illumination(moonEq, sky.sunEq);
-  disc(ctx, x, y, r * 5, radial(ctx, x, y, r * 5, 0xdde4f0, [[0, 0.35 * lit * alpha], [1, 0]]));
+  disc(ctx, x, y, r * 3, radial(ctx, x, y, r * 3, 0xdde4f0, [[0, 0.2 * lit * alpha], [1, 0]]));
   const earthshine = sky.sunAlt < -6 ? 0.08 * Math.max(0, 1 - lit / 0.3) : 0;
   const moonImage = moonDisc(r, lit, Ephemeris.brightLimbOnScreen(moonEq, sky.sunEq, jd, lat, lon),
     Ephemeris.moonOnScreen(0, moonEq, jd, lat, lon), earthshine);
