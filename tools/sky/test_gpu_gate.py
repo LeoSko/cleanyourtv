@@ -36,7 +36,17 @@ def broker(tmp_path, monkeypatch):
 
 def test_better_job_stops_every_edit(broker, monkeypatch):
     monkeypatch.setattr(make_packs, "WORK", broker)
-    ocr = [make_packs.GPU, "acquire", "uocr", "--prio", "4", "--mib", "9216", "--ttl", "60"]
+    ocr = [
+        make_packs.GPU,
+        "acquire",
+        "uocr",
+        "--prio",
+        "4",
+        "--mib",
+        "9216",
+        "--ttl",
+        "60",
+    ]
     subprocess.run(ocr, check=True)
     (broker / "Pic").mkdir()
     image = Image.new("RGB", (64, 36), "orange")
@@ -53,3 +63,23 @@ def test_free_gpu_goes_on(broker):
 def test_game_stops_it(broker):
     (broker / "yield").write_text("game: E:\\Games\\fake.exe")
     assert make_packs.gpu_yield()
+
+
+def test_new_picture_goes_ahead_of_the_kizforge_batch(broker, monkeypatch):
+    kizforge = [
+        make_packs.GPU,
+        "acquire",
+        "kizforge",
+        "--prio",
+        "5",
+        "--mib",
+        "12000",
+        "--ttl",
+        "60",
+    ]
+    subprocess.run(kizforge, check=True)
+    assert make_packs.gpu_yield()
+    lease = list(make_packs.LEASE)
+    lease[2] = make_packs.NEW_PICTURE_PRIO
+    monkeypatch.setattr(make_packs, "LEASE", lease)
+    assert not make_packs.gpu_yield()

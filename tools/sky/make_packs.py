@@ -32,9 +32,11 @@ WORK = Path(os.getenv("SKY_WORK_DIR", Path.home() / ".cache/cleanyourtv-sky"))
 OLLAMA = os.getenv("OLLAMA_URL", "http://localhost:11434")
 VISION = os.getenv("SKY_VISION_MODEL", "huihui_ai/qwen3-vl-abliterated:8b-instruct")
 # The home-pc GPU broker (FLEET-353): the sky packs take the GPU last (priority 6), for ComfyUI's edit
-# model and the vision model before it.
+# model and the vision model before it. A new picture of the day goes ahead of the kizforge batch
+# (priority 4): behind it, the day's picture waited 7 hours, and the screens kept the day before (FLEET-487).
 GPU = os.getenv("GPU_BROKER", str(Path.home() / ".local/bin/gpu"))
 LEASE = ["sky", "--prio", "6", "--mib", "14000"]
+NEW_PICTURE_PRIO = "4"
 FULL = (3840, 2160)
 # Two 4K screens side by side (the PCs): the wide pack in <pid>/wide.
 WIDE = (7680, 2160)
@@ -391,6 +393,15 @@ def main():
         or not (WORK / pid / "scene.json").is_file()
         or not (WORK / pid / "wide" / "scene.json").is_file()
     }
+    # A new picture runs alone at the better priority; the rebuilds of older packs wait for the next run.
+    new = {
+        pid: url
+        for pid, url in todo.items()
+        if not (WORK / pid / "scene.json").is_file()
+    }
+    if new:
+        todo = new
+        LEASE[2] = NEW_PICTURE_PRIO
     if not todo:
         # A run killed inside its batch never stopped ComfyUI: the next idle run does.
         comfy.stop()
