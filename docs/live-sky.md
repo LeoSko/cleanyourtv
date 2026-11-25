@@ -147,7 +147,10 @@ screen, clouds overhead move fastest. The speed of a row is `v(y) = V * dir * ma
 - Two-phase flow (Valve water flow): phase `p_k = fract(t / T + o + k / 2)` for `k = 0, 1`, `T = 10 s`. Each
   phase reads the picture shifted back by `v(y) * p_k * T` and weighs `w_k = 1 - |1 - 2 p_k|` (they sum to 1).
 - `o` is a smooth noise of the position, so the two phases do not swap everywhere at once.
-- Only where `sky.png` says sky: the land does not flow.
+- Only where the flow mask allows, made once per pack at the size of `sky.png`: open sky 3 mask pixels away
+  from land, and no pixel within 2 pixels of something darker than its blurred surroundings (in max(R,G,B),
+  blur 3 px, fade 10 to 25 of 255). `sky.png` counts fog and haze as sky, also with trees in it; trees,
+  branches and rock are dark in every channel, the blue sky beside a cloud is not.
 
 ### Weather clouds
 

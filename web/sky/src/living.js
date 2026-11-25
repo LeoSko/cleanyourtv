@@ -1,3 +1,5 @@
+import { layer } from './model.js';
+
 // The motion of the picture (docs/live-sky.md, Motion): a slow camera drift with depth parallax and the photo's
 // clouds flowing with the wind, drawn by WebGL from the minute's picture. The sky has depth 0, so the bodies stay
 // at their real positions; they are cut by the moved sky mask, so they stay behind the hills.
@@ -22,23 +24,16 @@ void main() {
 
 const FRAGMENT = `
 precision highp float;
-uniform sampler2D base, bodies, sky, depth;
+uniform sampler2D base, bodies, sky, depth, moving;
 uniform vec4 cut;
-uniform vec2 amp, offset, texel;
+uniform vec2 amp, offset;
 uniform float horizon, phase, flow;
 varying vec2 uv;
 
 vec2 mask(vec2 p) { return mix(cut.xy, cut.zw, p); }
 
-// Open sky far from any land: the mask's least value around p. The soft rim of sky.png covers branches and
-// tree crowns, and they must not flow with the clouds.
-float clear(vec2 p) {
-  vec2 m = mask(p);
-  float open = min(texture2D(sky, m).r, min(
-    min(texture2D(sky, m + vec2(texel.x, 0.0)).r, texture2D(sky, m - vec2(texel.x, 0.0)).r),
-    min(texture2D(sky, m + vec2(0.0, texel.y)).r, texture2D(sky, m - vec2(0.0, texel.y)).r)));
-  return smoothstep(0.92, 1.0, open);
-}
+// How much the picture may flow at p, 0 to 1 (flowMask).
+float clear(vec2 p) { return texture2D(moving, mask(p)).r; }
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
@@ -89,6 +84,65 @@ void main() {
   gl_FragColor = vec4(color * (1.0 - lit.a * open) + lit.rgb * open, 1.0);
 }`;
 
+const smooth = (a, b, x) => {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+// The least (or most) value of a w x h map within r pixels, as two passes, one per axis.
+function spread(map, w, h, r, pick) {
+  const pass = (from, step, count, lines, lineStep) => {
+    const out = new Float32Array(from.length);
+    for (let line = 0; line < lines; line++) {
+      const start = line * lineStep;
+      for (let i = 0; i < count; i++) {
+        let v = from[start + i * step];
+        for (let k = Math.max(0, i - r); k <= Math.min(count - 1, i + r); k++) v = pick(v, from[start + k * step]);
+        out[start + i * step] = v;
+      }
+    }
+    return out;
+  };
+  return pass(pass(map, 1, w, h, w), w, h, w, 1);
+}
+
+// Where the picture may flow, at the size of the sky mask: open sky 3 pixels away from land, and not near
+// anything darker than its surroundings. sky.png counts fog and haze as sky, also with trees in it
+// (FLEET-507); trees, branches and rock are dark in every colour, the blue sky beside a cloud is not.
+export function flowMask(sky, day) {
+  const w = sky.naturalWidth, h = sky.naturalHeight;
+  const read = (image, filter) => {
+    const { ctx } = layer(w, h);
+    ctx.filter = filter;
+    ctx.drawImage(image, 0, 0, w, h);
+    return ctx.getImageData(0, 0, w, h);
+  };
+  const open = new Float32Array(w * h);
+  const skyPx = read(sky, 'none').data;
+  for (let i = 0; i < open.length; i++) open[i] = skyPx[i * 4] / 255;
+  // The brightest channel, and the same blurred.
+  const value = layer(w, h);
+  const dayPx = read(day, 'none');
+  const v = new Float32Array(w * h);
+  for (let i = 0; i < v.length; i++) {
+    const m = Math.max(dayPx.data[i * 4], dayPx.data[i * 4 + 1], dayPx.data[i * 4 + 2]);
+    v[i] = m;
+    dayPx.data.set([m, m, m, 255], i * 4);
+  }
+  value.ctx.putImageData(dayPx, 0, 0);
+  const blurred = read(value.canvas, 'blur(3px)').data;
+  const dark = new Float32Array(w * h);
+  for (let i = 0; i < dark.length; i++) dark[i] = Math.max(0, blurred[i * 4] - v[i]);
+  const eroded = spread(open, w, h, 3, Math.min);
+  const detail = spread(dark, w, h, 2, Math.max);
+  const out = new ImageData(w, h);
+  for (let i = 0; i < open.length; i++) {
+    const f = Math.round(255 * smooth(0.92, 1, eroded[i]) * (1 - smooth(10, 25, detail[i])));
+    out.data.set([f, f, f, 255], i * 4);
+  }
+  return out;
+}
+
 function compile(gl, type, source) {
   const shader = gl.createShader(type);
   gl.shaderSource(shader, source);
@@ -126,11 +180,11 @@ export class Living {
     gl.enableVertexAttribArray(corner);
     gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
     this.at = {};
-    for (const name of ['cut', 'amp', 'offset', 'texel', 'horizon', 'phase', 'flow']) {
+    for (const name of ['cut', 'amp', 'offset', 'horizon', 'phase', 'flow']) {
       this.at[name] = gl.getUniformLocation(program, name);
     }
     this.textures = {};
-    ['base', 'bodies', 'sky', 'depth'].forEach((name, unit) => {
+    ['base', 'bodies', 'sky', 'depth', 'moving'].forEach((name, unit) => {
       gl.uniform1i(gl.getUniformLocation(program, name), unit);
       gl.activeTexture(gl.TEXTURE0 + unit);
       const texture = gl.createTexture();
@@ -161,8 +215,12 @@ export class Living {
     this.pack = frame.pack;
     const { sky, depth } = frame.pack;
     this.upload('sky', sky);
-    // The erosion of the sky reads 3 mask pixels around a point.
-    this.texel = [3 / sky.naturalWidth, 3 / sky.naturalHeight];
+    // Nothing flows until the flow mask of the pack is made from its day picture.
+    this.upload('moving', new ImageData(1, 1));
+    const pack = frame.pack;
+    pack.picture('day').then((day) => {
+      if (this.pack === pack) this.upload('moving', flowMask(sky, day));
+    }).catch((e) => console.warn('flow mask', e));
     const grown = document.createElement('canvas');
     grown.width = depth.naturalWidth;
     grown.height = depth.naturalHeight;
@@ -193,7 +251,6 @@ export class Living {
     gl.uniform4f(this.at.cut, cut[0], cut[1], cut[2], cut[3]);
     gl.uniform2f(this.at.amp, PATH.ax, PATH.ay * frame.width / frame.height);
     gl.uniform2f(this.at.offset, mx, my);
-    gl.uniform2f(this.at.texel, this.texel[0], this.texel[1]);
     gl.uniform1f(this.at.horizon, Math.max(0.05, frame.projection.horizonY / frame.height));
     gl.uniform1f(this.at.phase, (t / FLOW.period) % 1);
     // The shift over one period, in uv units: speed x period, toward the wind.
