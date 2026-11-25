@@ -3,7 +3,6 @@ package com.gathin.sky;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.PorterDuff;
 import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -62,7 +61,6 @@ final class SkyFrame {
     private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     /** Main side. */
     private final Paint screen = new Paint(Paint.FILTER_BITMAP_FLAG);
-    private final Paint keepSky = SkyMask.mode(PorterDuff.Mode.DST_IN);
 
     private SkyFrame(SkyPack pack, int width, int height, float[] crop, SkyMask sky, SkyMask open, SkyMask fog,
                      SkyBodies bodies, double facing) {
@@ -180,7 +178,7 @@ final class SkyFrame {
 
     /** Keeps what is under the sky, the mask moved with the land by the last {@link #draw} (DST_IN). */
     void keepSky(Canvas canvas) {
-        canvas.drawBitmapMesh(skyMesh, motion.cols, motion.rows, motion.camera, 0, null, 0, keepSky);
+        canvas.drawBitmapMesh(skyMesh, motion.cols, motion.rows, motion.camera, 0, null, 0, SkyMask.KEEP);
     }
 
     /** One pack picture, centre-cropped to the surface; decoded, drawn and dropped at once. */

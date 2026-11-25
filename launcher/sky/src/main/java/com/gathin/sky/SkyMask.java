@@ -24,7 +24,8 @@ import java.nio.ByteBuffer;
  * soft edges. The crop maps it onto any surface the same way as the pictures.
  */
 final class SkyMask {
-    private static final Paint KEEP = mode(PorterDuff.Mode.DST_IN);
+    /** Keeps what is under the mask (DST_IN); never changed, so shared. */
+    static final Paint KEEP = mode(PorterDuff.Mode.DST_IN);
     private static final Paint REMOVE = mode(PorterDuff.Mode.DST_OUT);
 
     final Bitmap bitmap;
