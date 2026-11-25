@@ -518,6 +518,7 @@ const moonMap = (() => {
 // lit by the sun at the moon's phase angle (Lommel-Seeliger, the law for the dusty lunar soil), and its
 // albedo is the map at that point. The terminator is soft and in the right place for any phase; on a thin
 // crescent at night the earthshine shows the rest of the disc faintly.
+const FAINT = 0.5; // below this share of full moonlight a pixel fades out in opacity, not in colour
 function moonDisc(r, lit, limbAngle, northAngle, earthshine) {
   const size = Math.ceil(2 * r) + 2, c = size / 2;
   const { canvas, ctx } = layer(size, size);
@@ -546,11 +547,14 @@ function moonDisc(r, lit, limbAngle, northAngle, earthshine) {
       }
       const value = albedo * Math.max(light, earthshine);
       const i = (py * size + px) * 4;
-      image.data[i] = 244 * value;
-      image.data[i + 1] = 241 * value;
-      image.data[i + 2] = 230 * value;
+      // A faint part is a light colour at low opacity, not a dark colour: the earthshine of a thin crescent
+      // must glow over the night sky, and a dark pixel drew a disc darker than the sky (FLEET-412).
+      const shade = Math.max(value, FAINT);
+      image.data[i] = 244 * shade;
+      image.data[i + 1] = 241 * shade;
+      image.data[i + 2] = 230 * shade;
       // Unlit and earthshine-free, the disc lets the sky show through, as the dark moon does.
-      image.data[i + 3] = 255 * cover * Math.min(1, value / 0.25);
+      image.data[i + 3] = 255 * cover * Math.min(1, value / FAINT);
     }
   }
   ctx.putImageData(image, 0, 0);
