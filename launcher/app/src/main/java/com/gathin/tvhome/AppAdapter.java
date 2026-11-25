@@ -351,10 +351,25 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         return position >= 0 && position < items.size() ? items.get(position).label : "";
     }
 
+    /** The drawn tiles' frost is the background under them: it is drawn again where a scroll moved them. */
+    @Override
+    public void onAttachedToRecyclerView(@NonNull RecyclerView grid) {
+        if (!images.drawn()) return;
+        grid.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(@NonNull RecyclerView view, int dx, int dy) {
+                for (int i = 0; i < view.getChildCount(); i++) {
+                    View banner = view.getChildAt(i).findViewById(R.id.banner);
+                    if (banner != null) banner.invalidate();
+                }
+            }
+        });
+    }
+
     /** The background's colours for the drawn tiles (theme tile_art): every tile repaints when they change. */
     void setPalette(Palette palette) {
         if (!images.setPalette(palette)) return;
-        for (TileEntry e : items) if (e.art != null) e.art.setPalette(images.palette());
+        for (TileEntry e : items) if (e.art != null) e.art.setPalette(images.palette(), images.backdrop());
     }
 
     float focusScale() {

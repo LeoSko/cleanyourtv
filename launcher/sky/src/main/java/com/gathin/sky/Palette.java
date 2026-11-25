@@ -9,18 +9,33 @@ import android.graphics.Bitmap;
  */
 public final class Palette {
     /** Pixels of the sample a palette is taken from: the same 48x27 copy SkyLight measures. */
-    static final int SAMPLE_W = 48;
-    static final int SAMPLE_H = 27;
+    public static final int SAMPLE_W = 48;
+    public static final int SAMPLE_H = 27;
     private static final int BINS = 12;
     /** Below this mean vividness a picture counts as grey. */
     private static final float GREY = 0.04f;
 
     public final int key;
     public final int deep;
+    /** The SAMPLE_W x SAMPLE_H picture it was taken from, for the tiles' frosted glass; null when not known. */
+    public final int[] sample;
 
     public Palette(int key, int deep) {
+        this(key, deep, null);
+    }
+
+    public Palette(int key, int deep, int[] sample) {
         this.key = key;
         this.deep = deep;
+        this.sample = sample;
+    }
+
+    /** Mean luminance of the sample, 0 to 1; 0.5 without one. */
+    public float luminance() {
+        if (sample == null || sample.length == 0) return 0.5f;
+        double sum = 0;
+        for (int c : sample) sum += 0.2126 * ((c >> 16) & 0xFF) + 0.7152 * ((c >> 8) & 0xFF) + 0.0722 * (c & 0xFF);
+        return (float) (sum / sample.length / 255);
     }
 
     /** The palette of {@code picture}, measured on a small copy. */
@@ -61,18 +76,26 @@ public final class Palette {
         for (int i = 1; i < BINS; i++) if (weight[i] > weight[best]) best = i;
         if (vivid / n < GREY || weight[best] <= 0) {
             return new Palette(rgb(40f, 0.12f, 0.95f),
-                    rgb(baseHue, Math.min(baseSat, 0.15f), 0.13f));
+                    rgb(baseHue, Math.min(baseSat, 0.15f), 0.13f), pixels);
         }
         double w = weight[best];
         hsv((int) (sum[best][0] / w), (int) (sum[best][1] / w), (int) (sum[best][2] / w), hsv);
         int key = rgb(hsv[0], clamp(hsv[1], 0.35f, 0.75f), 0.95f);
         int deep = rgb(baseHue, clamp(baseSat * 1.3f, 0.2f, 0.55f), 0.15f);
-        return new Palette(key, deep);
+        return new Palette(key, deep, pixels);
     }
 
-    /** Whether {@code other} looks the same: each colour within a few steps per channel. */
+    /** Whether {@code other} looks the same: each colour, and the picture, within a few steps per channel. */
     public boolean near(Palette other) {
-        return other != null && close(key, other.key) && close(deep, other.deep);
+        return other != null && close(key, other.key) && close(deep, other.deep) && sameSample(sample, other.sample);
+    }
+
+    private static boolean sameSample(int[] a, int[] b) {
+        if (a == null || b == null) return a == b;
+        if (a.length != b.length) return false;
+        long diff = 0;
+        for (int i = 0; i < a.length; i++) diff += Math.abs((a[i] & 0xFF) - (b[i] & 0xFF)) + Math.abs(((a[i] >> 8) & 0xFF) - ((b[i] >> 8) & 0xFF));
+        return diff / (2.0 * a.length) < 8;
     }
 
     private static boolean close(int a, int c) {

@@ -23,4 +23,11 @@ public class TileArtTest {
         assertEquals(0xFF808080, TileArt.mix(0xFF000000, 0xFFFFFFFF, 0.5f));
         assertEquals(0xFFFFFFFF, TileArt.mix(0xFF000000, 0xFFFFFFFF, 1f));
     }
+
+    @Test
+    public void theFrostSampleSurvivesTheRestart() {
+        int[] sample = {0xFF102030, 0xFFFFFFFF, 0xFF8CC63F};
+        org.junit.Assert.assertArrayEquals(sample, TileImages.unpack(TileImages.pack(sample)));
+        org.junit.Assert.assertNull(TileImages.unpack(""));
+    }
 }

@@ -18,6 +18,7 @@ import android.util.DisplayMetrics;
 import com.gathin.sky.Palette;
 
 import java.io.File;
+import java.util.Base64;
 
 /**
  * What a tile shows: the app's banner (a theme's banners/&lt;package&gt;.png first), or with the theme's
@@ -33,6 +34,8 @@ final class TileImages {
     private final SharedPreferences preferences;
     private final Typeface font;
     private Palette palette;
+    /** The background's sample as a tiny bitmap: drawn stretched under each tile, it is the frost. */
+    private Bitmap backdrop;
 
     TileImages(Context ctx, File bannerDir, boolean art) {
         this.ctx = ctx;
@@ -40,7 +43,9 @@ final class TileImages {
         this.art = art;
         preferences = ctx.getSharedPreferences("tile_art", Context.MODE_PRIVATE);
         font = art ? ctx.getResources().getFont(R.font.outfit_medium) : null;
-        palette = new Palette(preferences.getInt("key", FIRST.key), preferences.getInt("deep", FIRST.deep));
+        palette = new Palette(preferences.getInt("key", FIRST.key), preferences.getInt("deep", FIRST.deep),
+                unpack(preferences.getString("sample", "")));
+        backdrop = backdrop(palette);
     }
 
     /** The tile's banner: the theme's picture, else the app's own; null for an app without a wide one. */
@@ -51,7 +56,7 @@ final class TileImages {
 
     /** The drawn tile for the app {@code pkg} named {@code label}; null when the theme keeps the banners. */
     TileArt art(String pkg, String label) {
-        return art ? new TileArt(pkg, label, font, palette) : null;
+        return art ? new TileArt(pkg, label, font, palette, backdrop) : null;
     }
 
 
@@ -59,12 +64,57 @@ final class TileImages {
     boolean setPalette(Palette fresh) {
         if (!art || fresh == null || fresh.near(palette)) return false;
         palette = fresh;
-        preferences.edit().putInt("key", fresh.key).putInt("deep", fresh.deep).apply();
+        backdrop = backdrop(fresh);
+        preferences.edit().putInt("key", fresh.key).putInt("deep", fresh.deep).putString("sample", pack(fresh.sample))
+                .apply();
         return true;
+    }
+
+    /** Whether the theme draws the tiles (tile_art). */
+    boolean drawn() {
+        return art;
     }
 
     Palette palette() {
         return palette;
+    }
+
+    Bitmap backdrop() {
+        return backdrop;
+    }
+
+    private static Bitmap backdrop(Palette p) {
+        if (p.sample == null || p.sample.length != Palette.SAMPLE_W * Palette.SAMPLE_H) return null;
+        Bitmap b = Bitmap.createBitmap(Palette.SAMPLE_W, Palette.SAMPLE_H, Bitmap.Config.ARGB_8888);
+        b.setPixels(p.sample, 0, Palette.SAMPLE_W, 0, 0, Palette.SAMPLE_W, Palette.SAMPLE_H);
+        return b;
+    }
+
+    /** The sample as Base64 of its RGB bytes, for the preferences; empty for none. */
+    static String pack(int[] sample) {
+        if (sample == null) return "";
+        byte[] bytes = new byte[sample.length * 3];
+        for (int i = 0; i < sample.length; i++) {
+            bytes[3 * i] = (byte) (sample[i] >> 16);
+            bytes[3 * i + 1] = (byte) (sample[i] >> 8);
+            bytes[3 * i + 2] = (byte) sample[i];
+        }
+        return Base64.getEncoder().encodeToString(bytes);
+    }
+
+    static int[] unpack(String text) {
+        if (text.isEmpty()) return null;
+        byte[] bytes;
+        try {
+            bytes = Base64.getDecoder().decode(text);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        int[] sample = new int[bytes.length / 3];
+        for (int i = 0; i < sample.length; i++) {
+            sample[i] = 0xFF000000 | (bytes[3 * i] & 0xFF) << 16 | (bytes[3 * i + 1] & 0xFF) << 8 | (bytes[3 * i + 2] & 0xFF);
+        }
+        return sample;
     }
 
     /** A theme's banners/&lt;package&gt;.png in place of the app's own banner; null when there is none. */
