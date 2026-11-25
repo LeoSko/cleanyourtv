@@ -18,7 +18,6 @@ import android.util.DisplayMetrics;
 import com.gathin.sky.Palette;
 
 import java.io.File;
-import java.nio.ByteBuffer;
 
 /**
  * What a tile shows: the app's banner (a theme's banners/&lt;package&gt;.png first), or with the theme's
@@ -50,28 +49,11 @@ final class TileImages {
         return banner != null ? banner : loadBanner(pm, ri);
     }
 
-    /** The drawn tile for an app with this icon and name; null when the theme keeps the banners. */
-    TileArt art(Drawable icon, String label) {
-        if (!art) return null;
-        int n = TileArt.SIZE;
-        Bitmap bitmap = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888);
-        if (icon != null) {
-            // A private copy: the bounds of a drawable that a view shows must not change.
-            Drawable d = icon.getConstantState() != null ? icon.getConstantState().newDrawable().mutate() : icon;
-            d.setBounds(0, 0, n, n);
-            d.draw(new Canvas(bitmap));
-        }
-        int[] pixels = new int[n * n];
-        bitmap.getPixels(pixels, 0, n, 0, 0, n, n);
-        bitmap.recycle();
-        byte[] outline = TileArt.outline(pixels);
-        Bitmap mark = null;
-        if (outline != null) {
-            mark = Bitmap.createBitmap(n, n, Bitmap.Config.ALPHA_8);
-            mark.copyPixelsFromBuffer(ByteBuffer.wrap(outline));
-        }
-        return new TileArt(mark, label, font, palette);
+    /** The drawn tile for the app {@code pkg} named {@code label}; null when the theme keeps the banners. */
+    TileArt art(String pkg, String label) {
+        return art ? new TileArt(pkg, label, font, palette) : null;
     }
+
 
     /** The background's colours for the drawn tiles; false when they look the same as before. */
     boolean setPalette(Palette fresh) {
