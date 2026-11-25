@@ -95,7 +95,7 @@ final class GlassHighlight {
             lp.height = (int) h;
             glass.setLayoutParams(lp);
             // GlassView draws its slab inset by pad, i.e. exactly over the zoomed tile: same corners as the tile.
-            glass.setRadius(AppAdapter.cornerRadius(card.getWidth(), density) * scale);
+            glass.setRadius(TileSize.cornerRadius(card.getWidth(), density) * scale);
         }
         if (!shown) {
             springX.cancel();

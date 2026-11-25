@@ -9,6 +9,8 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
 import android.graphics.Shader;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
@@ -21,6 +23,7 @@ import android.widget.ImageView;
 
 import com.gathin.sky.Bing;
 import com.gathin.sky.Bitmaps;
+import com.gathin.sky.Palette;
 import com.gathin.sky.SkyLight;
 
 import org.json.JSONObject;
@@ -44,6 +47,8 @@ final class DailyWallpaper {
     /** Darker at the top and the bottom for the text and the dock; Ambient retunes it under the live sky. */
     final Shade shade;
     private final Consumer<SkyLight> ambient;
+    /** Hears the colours of what shows: each live sky frame's, or the plain picture's without a live sky. */
+    private Consumer<Palette> colours = palette -> { };
     private boolean live;
     /** Null without a weather_location: the live sky needs the place. */
     private final LiveSky sky;
@@ -80,7 +85,7 @@ final class DailyWallpaper {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         // On the main thread, like WallpaperPlayer's first picture: Home's first frame already has it.
         Bitmap cached = decode(file);
-        if (cached != null) image.setImageBitmap(cached);
+        if (cached != null) picture(cached);
         showSky();
     }
 
@@ -125,7 +130,7 @@ final class DailyWallpaper {
             main.post(() -> {
                 checking = false;
                 if (retry) lastCheck = 0;   // offline at boot: try again on the next minute tick
-                if (shown != null) image.setImageBitmap(shown);
+                if (shown != null) picture(shown);
                 showSky();
             });
         });
@@ -162,7 +167,7 @@ final class DailyWallpaper {
             Bitmap shown = fresh;
             main.post(() -> {
                 checking = false;
-                if (shown != null) image.setImageBitmap(shown);
+                if (shown != null) picture(shown);
                 showSky();
             });
         });
@@ -200,9 +205,23 @@ final class DailyWallpaper {
     /** A live sky frame ({@code light}) or none (null); Home's UI follows the light. */
     private void onLight(SkyLight light) {
         ambient.accept(light);
+        if (light != null && light.palette != null) colours.accept(light.palette);
         if (light != null) shade.sun(light.sunX, light.sunY);
         else shade.sun(Float.NaN, Float.NaN);
         if ((light != null) != live) setLive(light != null);
+    }
+
+    /** Home's tiles take the background's colours from now on (theme tile_art, FLEET-501). */
+    void onColours(Consumer<Palette> listener) {
+        colours = listener;
+        Drawable shown = image.getDrawable();
+        if (sky == null && shown instanceof BitmapDrawable) colours.accept(Palette.of(((BitmapDrawable) shown).getBitmap()));
+    }
+
+    /** Shows the plain picture; without a live sky its colours are the tiles'. */
+    private void picture(Bitmap bitmap) {
+        image.setImageBitmap(bitmap);
+        if (sky == null) colours.accept(Palette.of(bitmap));
     }
 
     /** The live sky covers the picture (drop it from memory) or went away (decode it again). */
@@ -217,7 +236,7 @@ final class DailyWallpaper {
         worker.execute(() -> {
             Bitmap picture = decode(file);
             main.post(() -> {
-                if (picture != null && image.getDrawable() == null) image.setImageBitmap(picture);
+                if (picture != null && image.getDrawable() == null) picture(picture);
             });
         });
     }

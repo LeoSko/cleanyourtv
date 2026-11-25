@@ -13,6 +13,7 @@
   "network_button": false,
   "settings_label": false,
   "dock_title": false,
+  "tile_art": true,
   "app_labels": [
     "org.smarttube.beta:YouTube"
   ],

@@ -178,4 +178,9 @@
     <bool name="inputs_button">true</bool>
     <bool name="network_button">true</bool>
     <bool name="settings_label">true</bool>
+
+    <!-- Tile art: true draws every app tile in the colours of the background (the live sky or the picture):
+         a dark glass, the outline of the app's icon and its name, instead of the app's own banner.
+         Set it here or with "tile_art": true in a theme's config.json. -->
+    <bool name="tile_art">false</bool>
 </resources>

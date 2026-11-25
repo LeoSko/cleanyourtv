@@ -11,8 +11,8 @@ public final class SkyLight {
     /** Band edges as fractions of the height: top bar above TOP, dock below BOTTOM. */
     static final float TOP = 0.2f;
     static final float BOTTOM = 0.7f;
-    private static final int SAMPLE_W = 48;
-    private static final int SAMPLE_H = 27;
+    private static final int SAMPLE_W = Palette.SAMPLE_W;
+    private static final int SAMPLE_H = Palette.SAMPLE_H;
 
     public final double sunAlt;
     public final int glowColor;
@@ -24,9 +24,16 @@ public final class SkyLight {
     /** Where the sun's disc shows on the surface, in pixels; NaN when it does not show. */
     public final float sunX;
     public final float sunY;
+    /** The frame's colours for Home's tiles; null in tests that build a light by hand. */
+    public final Palette palette;
 
     public SkyLight(double sunAlt, int glowColor, float glowStrength, float top, float middle, float bottom,
                     float sunX, float sunY) {
+        this(sunAlt, glowColor, glowStrength, top, middle, bottom, sunX, sunY, null);
+    }
+
+    SkyLight(double sunAlt, int glowColor, float glowStrength, float top, float middle, float bottom,
+             float sunX, float sunY, Palette palette) {
         this.sunAlt = sunAlt;
         this.glowColor = glowColor;
         this.glowStrength = glowStrength;
@@ -35,6 +42,7 @@ public final class SkyLight {
         this.bottom = bottom;
         this.sunX = sunX;
         this.sunY = sunY;
+        this.palette = palette;
     }
 
     /** Worker thread: measures {@code frame} on a 48x27 copy, never the full frame. */
@@ -46,7 +54,7 @@ public final class SkyLight {
         int topRows = Math.round(SAMPLE_H * TOP);
         int bottomRow = Math.round(SAMPLE_H * BOTTOM);
         return new SkyLight(sunAlt, glow.color, glow.strength, band(pixels, 0, topRows),
-                band(pixels, topRows, bottomRow), band(pixels, bottomRow, SAMPLE_H), sunX, sunY);
+                band(pixels, topRows, bottomRow), band(pixels, bottomRow, SAMPLE_H), sunX, sunY, Palette.of(pixels));
     }
 
     /** Mean Rec. 709 luminance of rows {@code from} to {@code to} (exclusive). */

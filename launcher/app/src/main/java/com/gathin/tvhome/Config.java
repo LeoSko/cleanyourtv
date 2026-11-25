@@ -82,6 +82,8 @@ final class Config {
     final boolean settingsKeyPanel;
     /** The TV's own key broadcast for remote buttons instead of a key filter (remote_broadcast), or "". */
     final String remoteBroadcast;
+    /** Tiles drawn in the background's colours instead of the apps' banners (tile_art, FLEET-501). */
+    final boolean tileArt;
     /** Whether themes may show a wallpaper (config.json, wallpaper). */
     final boolean wallpaperEnabled;
     /** Full-screen picture behind the launcher, or null for the plain colour. */
@@ -125,9 +127,10 @@ final class Config {
                    Festival festival, int[] inputKeycodes, List<String> appKeys,
                    boolean networkName, String weatherLocation, String weatherApi, boolean dailyWallpaper, int skyFacing, boolean youtubeHistory,
                    int dockOpacity, boolean inputsButton, boolean networkButton, boolean settingsLabel,
-                   Map<String, String> appLabels, String remoteBroadcast) {
+                   Map<String, String> appLabels, String remoteBroadcast, boolean tileArt) {
         this.appLabels = Collections.unmodifiableMap(appLabels);
         this.remoteBroadcast = remoteBroadcast;
+        this.tileArt = tileArt;
         this.dockOpacity = dockOpacity;
         this.inputsButton = inputsButton;
         this.networkButton = networkButton;
@@ -241,7 +244,7 @@ final class Config {
                 v.bool(R.bool.inputs_button, "inputs_button"), v.bool(R.bool.network_button, "network_button"),
                 v.bool(R.bool.settings_label, "settings_label"),
                 labelMap(json == null ? new ArrayList<>() : stringList(json, "app_labels", new ArrayList<>())),
-                v.string(R.string.remote_broadcast, "remote_broadcast"));
+                v.string(R.string.remote_broadcast, "remote_broadcast"), v.bool(R.bool.tile_art, "tile_art"));
     }
 
     /** A config.xml value, replaced by the theme's config.json key when the theme sets a valid one. */

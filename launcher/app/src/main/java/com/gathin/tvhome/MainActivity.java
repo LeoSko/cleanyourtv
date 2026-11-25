@@ -110,6 +110,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
         adapter = new AppAdapter(this, this, COLUMNS, cfg);
         adapter.setSavedOrder(Order.ranks(Order.load(Order.file(this)), cfg.dockApps));
+        if (dailyWallpaper != null && cfg.tileArt) dailyWallpaper.onColours(adapter::setPalette);
         grid = findViewById(R.id.grid);
         layout = HomeGridLayout.install(grid, adapter, cfg, findViewById(R.id.heroName), density);
         shelf = new TopShelf(this, adapter, cfg, density);
