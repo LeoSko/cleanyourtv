@@ -46,8 +46,9 @@ if [ -f "$THEME/wallpaper.jpg" ]; then
 else
   tv "rm -f $DIR/wallpaper.jpg" >/dev/null
 fi
-# Image folders: wallpapers/ (rotation) and banners/ (<package>.png replaces that app's tile banner).
-for SUB in wallpapers banners; do
+# Image folders: wallpapers/ (rotation), banners/ (<package>.png replaces that app's tile banner) and icons/
+# (<package>.png, the tile_art icon).
+for SUB in wallpapers banners icons; do
   tv "mkdir -p $DIR/$SUB; rm -f $DIR/$SUB/*.jpg $DIR/$SUB/*.jpeg $DIR/$SUB/*.png $DIR/$SUB/*.webp $DIR/$SUB/*.JPG $DIR/$SUB/*.JPEG $DIR/$SUB/*.PNG $DIR/$SUB/*.WEBP" >/dev/null
   [ -d "$THEME/$SUB" ] || continue
   for IMAGE in "$THEME/$SUB"/*; do

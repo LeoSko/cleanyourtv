@@ -126,7 +126,7 @@ final class TileHolder extends RecyclerView.ViewHolder {
         card.setTranslationZ(focused && advancedEffects ? 8f * card.getResources().getDisplayMetrics().density : 0f);
         banner.setScaleX(focused && advancedEffects ? 1.035f : 1f);
         banner.setScaleY(focused && advancedEffects ? 1.035f : 1f);
-        // Drawn art is glass: the card's own dark fill must not show through it.
+        // Drawn art floats on the background: no card fill behind it.
         card.setBackgroundResource(e.art != null ? 0 : R.drawable.tile_bg);
         if (e.art != null || e.banner != null) {
             banner.setImageDrawable(e.art != null ? e.art : e.banner);

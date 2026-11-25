@@ -42,7 +42,7 @@ is ignored, and a file that doesn't parse is ignored as a whole, so a theme can 
 | `greeting_name` | string | A name after the greeting, e.g. `"Mr. Trịnh"` for GOOD MORNING, MR. TRỊNH; empty for the greeting alone |
 | `module_cards` | bool | Look for module cards and ask about them (`true`); `false` turns the feature off |
 | `reduced_motion` | bool | Calmer motion for weak GPUs: stiff highlight spring, no tile overshoot, short fades, no entrance replay |
-| `tile_art` | bool | Draws every app tile in the colours of the background (live sky or picture): a dark glass, the outline of the app's icon and its name, instead of the app's banner |
+| `tile_art` | bool | Each app tile is the theme's `icons/<package>.png` (a grey cut-out, here AI-made crystal icons) with no tile behind it, tinted in the colours of the background (live sky or picture); an app without one shows its initial in a ring |
 | `vpn_app` | string | App the network pill opens when a VPN is configured; also shows a red "VPN off" badge while no VPN is up |
 | `animations` | bool | Basic focus, glass, title and tile entrance motion; true by default |
 | `advanced_effects` | bool | Optional lifted tile, icon zoom, smooth ambient colour and app opening effects; false by default |

@@ -17,7 +17,7 @@ public final class Palette {
 
     public final int key;
     public final int deep;
-    /** The SAMPLE_W x SAMPLE_H picture it was taken from, for the tiles' frosted glass; null when not known. */
+    /** The SAMPLE_W x SAMPLE_H picture it was taken from, for its luminance; null when not known. */
     public final int[] sample;
 
     public Palette(int key, int deep) {

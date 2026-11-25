@@ -18,37 +18,32 @@ import android.util.DisplayMetrics;
 import com.gathin.sky.Palette;
 
 import java.io.File;
-import java.util.Base64;
 
 /**
  * What a tile shows: the app's banner (a theme's banners/&lt;package&gt;.png first), or with the theme's
- * tile_art the art drawn in the background's colours (TileArt), and the app colour for the glow behind it.
+ * tile_art the theme's icon in the background's colours (TileArt), and the app colour for the glow behind it.
  */
 final class TileImages {
     /** The tiles' colours before Home hears the background's: the last ones, kept over a restart. */
     private static final Palette FIRST = new Palette(0xFFF2EEE6, 0xFF202226);
 
-    /** The frost bitmap's scale over the sample. */
-    private static final int FROST = 4;
-
     private final Context ctx;
     private final File bannerDir;
+    private final File iconDir;
     private final boolean art;
     private final SharedPreferences preferences;
     private final Typeface font;
     private Palette palette;
-    /** The background's sample as a tiny bitmap: drawn stretched under each tile, it is the frost. */
-    private Bitmap backdrop;
 
-    TileImages(Context ctx, File bannerDir, boolean art) {
+    /** {@code themeDir}: the pushed theme's folder, with banners/ and icons/; null without one. */
+    TileImages(Context ctx, File themeDir, boolean art) {
         this.ctx = ctx;
-        this.bannerDir = bannerDir;
+        this.bannerDir = themeDir != null ? new File(themeDir, "banners") : null;
+        this.iconDir = themeDir != null ? new File(themeDir, "icons") : null;
         this.art = art;
         preferences = ctx.getSharedPreferences("tile_art", Context.MODE_PRIVATE);
         font = art ? ctx.getResources().getFont(R.font.outfit_medium) : null;
-        palette = new Palette(preferences.getInt("key", FIRST.key), preferences.getInt("deep", FIRST.deep),
-                unpack(preferences.getString("sample", "")));
-        backdrop = backdrop(palette);
+        palette = new Palette(preferences.getInt("key", FIRST.key), preferences.getInt("deep", FIRST.deep));
     }
 
     /** The tile's banner: the theme's picture, else the app's own; null for an app without a wide one. */
@@ -59,82 +54,31 @@ final class TileImages {
 
     /** The drawn tile for the app {@code pkg} named {@code label}; null when the theme keeps the banners. */
     TileArt art(String pkg, String label) {
-        return art ? new TileArt(pkg, label, font, palette, backdrop) : null;
+        return art ? new TileArt(themeImage(iconDir, pkg), label, font, palette) : null;
     }
-
 
     /** The background's colours for the drawn tiles; false when they look the same as before. */
     boolean setPalette(Palette fresh) {
         if (!art || fresh == null || fresh.near(palette)) return false;
         palette = fresh;
-        backdrop = backdrop(fresh);
-        preferences.edit().putInt("key", fresh.key).putInt("deep", fresh.deep).putString("sample", pack(fresh.sample))
-                .apply();
+        preferences.edit().putInt("key", fresh.key).putInt("deep", fresh.deep).apply();
         return true;
-    }
-
-    /** Whether the theme draws the tiles (tile_art). */
-    boolean drawn() {
-        return art;
     }
 
     Palette palette() {
         return palette;
     }
 
-    Bitmap backdrop() {
-        return backdrop;
-    }
-
-    /** The frost: the sample at four times its size, blurred, so the stretch to the screen shows no blocks. */
-    private static Bitmap backdrop(Palette p) {
-        int w = Palette.SAMPLE_W, h = Palette.SAMPLE_H;
-        if (p.sample == null || p.sample.length != w * h) return null;
-        Bitmap small = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        small.setPixels(p.sample, 0, w, 0, 0, w, h);
-        Bitmap big = Bitmap.createScaledBitmap(small, w * FROST, h * FROST, true);
-        small.recycle();
-        int[] px = new int[w * FROST * h * FROST];
-        big.getPixels(px, 0, w * FROST, 0, 0, w * FROST, h * FROST);
-        for (int pass = 0; pass < 3; pass++) px = Frost.blur(px, w * FROST, h * FROST, FROST);
-        big.setPixels(px, 0, w * FROST, 0, 0, w * FROST, h * FROST);
-        return big;
-    }
-
-    /** The sample as Base64 of its RGB bytes, for the preferences; empty for none. */
-    static String pack(int[] sample) {
-        if (sample == null) return "";
-        byte[] bytes = new byte[sample.length * 3];
-        for (int i = 0; i < sample.length; i++) {
-            bytes[3 * i] = (byte) (sample[i] >> 16);
-            bytes[3 * i + 1] = (byte) (sample[i] >> 8);
-            bytes[3 * i + 2] = (byte) sample[i];
-        }
-        return Base64.getEncoder().encodeToString(bytes);
-    }
-
-    static int[] unpack(String text) {
-        if (text.isEmpty()) return null;
-        byte[] bytes;
-        try {
-            bytes = Base64.getDecoder().decode(text);
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
-        int[] sample = new int[bytes.length / 3];
-        for (int i = 0; i < sample.length; i++) {
-            sample[i] = 0xFF000000 | (bytes[3 * i] & 0xFF) << 16 | (bytes[3 * i + 1] & 0xFF) << 8 | (bytes[3 * i + 2] & 0xFF);
-        }
-        return sample;
-    }
-
     /** A theme's banners/&lt;package&gt;.png in place of the app's own banner; null when there is none. */
     private Drawable themeBanner(String pkg) {
-        if (bannerDir == null) return null;
-        File file = new File(bannerDir, pkg + ".png");
-        if (!file.isFile()) return null;
-        Bitmap bitmap = BitmapFactory.decodeFile(file.getPath());
+        Bitmap bitmap = themeImage(bannerDir, pkg);
         return bitmap != null ? new BitmapDrawable(ctx.getResources(), bitmap) : null;
+    }
+
+    /** The theme's &lt;package&gt;.png in {@code dir}; null when there is none. */
+    private static Bitmap themeImage(File dir, String pkg) {
+        File file = dir != null ? new File(dir, pkg + ".png") : null;
+        return file != null && file.isFile() ? BitmapFactory.decodeFile(file.getPath()) : null;
     }
 
     private Drawable loadBanner(PackageManager pm, ResolveInfo ri) {
