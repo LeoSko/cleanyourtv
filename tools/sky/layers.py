@@ -20,8 +20,12 @@ MIN_DETAIL = 0.4
 MAX_MIRROR = 0.85
 
 
+# The quick pack of a new picture runs with no GPU lease (make_packs.quick_pack): its models stay on the CPU.
+CPU = False
+
+
 def _device():
-    return 0 if torch.cuda.is_available() else -1
+    return 0 if torch.cuda.is_available() and not CPU else -1
 
 
 def mask_size(day: Image.Image) -> tuple[int, int]:

@@ -4,6 +4,7 @@
 Run on the home PC (hourly timer; a picture already done is skipped):
     tools/sky/.venv/bin/python tools/sky/make_packs.py            # all new pictures, then upload
     tools/sky/.venv/bin/python tools/sky/make_packs.py --only BrownSloth --no-upload
+    tools/sky/.venv/bin/python tools/sky/make_packs.py --quick    # sky-quick timer: new pictures graded, no GPU
 It takes the GPU from the home-pc broker (~/.local/bin/gpu) last: it waits up to 30 min for its turn,
 and with a game or a better job asking it stops before the next edit.
 """
@@ -61,6 +62,9 @@ WIDE_TRIES = 12
 # A better job's turn: an OCR batch takes about 15 minutes; a longer one leaves the pictures for the
 # next hourly run.
 GPU_WAIT_S = 30 * 60
+# The quick packs: a new picture in the light of each time with no AI, published before the GPU wait, so the
+# screens show the day's picture within minutes even when ollama or a batch holds the GPU for hours (FLEET-487).
+QUICK = WORK / ".quick"
 VARIANTS = ("day", *comfy.PROMPTS)
 
 
@@ -217,15 +221,20 @@ def make_wide(pid: str, server: comfy.Comfy) -> Path | None:
 
 
 def finish(
-    pack: Path, day_image: Image.Image, uploaded: str, server: comfy.Comfy
+    pack: Path,
+    day_image: Image.Image,
+    uploaded: str,
+    server: comfy.Comfy | None,
+    graded: bool = False,
 ) -> Path | None:
-    """The time-of-day variants of the pack's day picture, its sky mask, depth map and scene.json."""
+    """The time-of-day variants of the pack's day picture, its sky mask, depth map and scene.json.
+    graded: every variant is the photo in the light of its time, as on a still pack, with no AI edit."""
     day = np.asarray(day_image)
     sky = layers.sky_mask(day_image)
     still = float(sky.mean()) / 255 < MIN_SKY
     for seed, (name, prompt) in enumerate(comfy.PROMPTS.items(), start=1):
         # A still pack drops the AI variants an earlier run made.
-        if still:
+        if still or graded:
             save_jpg(pack, name, (day * GRADE[name]).round().astype(np.uint8))
             continue
         if (pack / f"{name}.jpg").is_file():
@@ -317,10 +326,47 @@ def band_wide(pid: str, server: comfy.Comfy) -> Path | None:
     return finish(pack, Image.open(pack / "day_4k.jpg").convert("RGB"), "", server)
 
 
+def publish_scene(pack: Path):
+    """scene.json as the screens read it: the wide pack's horizon, and a rev above the quick pack's, so the
+    screens load the full pack in its place."""
+    scene = json.loads((pack / "scene.json").read_text())
+    if (pack / "wide" / "scene.json").is_file():
+        wide = json.loads((pack / "wide" / "scene.json").read_text())
+        scene["rev"] += 1
+        scene["wide"] = {"horizon": wide["horizon"]}
+    quick = QUICK / pack.name / "scene.json"
+    if pack.parent != QUICK and quick.is_file():
+        scene["rev"] = max(scene["rev"], json.loads(quick.read_text())["rev"] + 1)
+    (pack / "scene.json").write_text(json.dumps(scene))
+
+
+def quick_pack(pid: str, image: Image.Image) -> Path:
+    """QUICK/<pid>: the new picture itself as the day, graded variants, its wide set the centre 32:9 band
+    stretched 2x, masks on the CPU. No GPU lease and no ollama: about a minute on the CPU."""
+    pack = QUICK / pid
+    (pack / "wide").mkdir(parents=True, exist_ok=True)
+    save_jpg(pack, "day", np.asarray(image))
+    cut = (image.height - image.width * WIDE[1] // WIDE[0]) // 2
+    band = image.crop((0, cut, image.width, image.height - cut)).resize(WIDE, Image.LANCZOS)
+    save_jpg(pack / "wide", "day", np.asarray(band))
+    layers.CPU = True
+    try:
+        finish(pack, image, "", None, graded=True)
+        finish(pack / "wide", band, "", None, graded=True)
+    finally:
+        layers.CPU = False
+    return pack
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--only", help="one picture id")
     ap.add_argument("--no-upload", action="store_true")
+    ap.add_argument(
+        "--quick",
+        action="store_true",
+        help="only publish a quick pack of each new picture, no GPU (the sky-quick timer)",
+    )
     args = ap.parse_args()
     bing = pictures()
     # Packs older than Bing's 8 days stay in index.json and on the screens: they need a wide set too. Their
@@ -343,6 +389,15 @@ def main():
         for pid, url in todo.items()
         if not (WORK / pid / "scene.json").is_file()
     }
+    if args.quick:
+        # Its own timer: a build of hours in sky-packs holds that unit, and its next hourly start with it.
+        for pid, url in new.items():
+            if not (QUICK / pid / "scene.json").is_file():
+                pack = quick_pack(pid, source_image(pid, url))
+                publish_scene(pack)
+                if not args.no_upload:
+                    print(f"{pid}: published quick rev {upload(pack, list(bing))}", flush=True)
+        return
     if new:
         todo = new
         LEASE[2] = NEW_PICTURE_PRIO
@@ -373,15 +428,10 @@ def main():
             missing = not all((pack / "wide" / f"{n}.jpg").is_file() for n in VARIANTS)
             if missing and band_wide(pid, server) is None:
                 return
-            if (pack / "wide" / "scene.json").is_file():
-                # scene.json names the wide pack's horizon, and its new rev makes the screens load it.
-                scene = json.loads((pack / "scene.json").read_text())
-                wide = json.loads((pack / "wide" / "scene.json").read_text())
-                scene["rev"] += 1
-                scene["wide"] = {"horizon": wide["horizon"]}
-                (pack / "scene.json").write_text(json.dumps(scene))
+            publish_scene(pack)
             if not args.no_upload:
                 print(f"{pid}: published rev {upload(pack, list(bing))}", flush=True)
+                shutil.rmtree(QUICK / pid, ignore_errors=True)
 
 
 if __name__ == "__main__":
