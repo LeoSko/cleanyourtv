@@ -10,7 +10,6 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Rect;
-import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.util.DisplayMetrics;
@@ -21,7 +20,7 @@ import java.io.File;
 
 /**
  * What a tile shows: the app's banner (a theme's banners/&lt;package&gt;.png first), or with the theme's
- * tile_art the theme's icon in the background's colours (TileArt), and the app colour for the glow behind it.
+ * tile_art the theme's icon, or the app's own one cut out, in the background's colours (TileArt), and the app colour for the glow behind it.
  */
 final class TileImages {
     /** The tiles' colours before Home hears the background's: the last ones, kept over a restart. */
@@ -32,7 +31,6 @@ final class TileImages {
     private final File iconDir;
     private final boolean art;
     private final SharedPreferences preferences;
-    private final Typeface font;
     private Palette palette;
 
     /** {@code themeDir}: the pushed theme's folder, with banners/ and icons/; null without one. */
@@ -42,7 +40,6 @@ final class TileImages {
         this.iconDir = themeDir != null ? new File(themeDir, "icons") : null;
         this.art = art;
         preferences = ctx.getSharedPreferences("tile_art", Context.MODE_PRIVATE);
-        font = art ? ctx.getResources().getFont(R.font.outfit_medium) : null;
         palette = new Palette(preferences.getInt("key", FIRST.key), preferences.getInt("deep", FIRST.deep));
     }
 
@@ -52,9 +49,11 @@ final class TileImages {
         return banner != null ? banner : loadBanner(pm, ri);
     }
 
-    /** The drawn tile for the app {@code pkg} named {@code label}; null when the theme keeps the banners. */
-    TileArt art(String pkg, String label) {
-        return art ? new TileArt(themeImage(iconDir, pkg), label, font, palette) : null;
+    /** The drawn tile for the app {@code pkg}, from the theme's icon or its own {@code icon}; null when the theme keeps the banners. */
+    TileArt art(String pkg, Drawable icon) {
+        if (!art) return null;
+        Bitmap own = themeImage(iconDir, pkg);
+        return new TileArt(own != null ? own : TileArt.cutOut(icon), palette);
     }
 
     /** The background's colours for the drawn tiles; false when they look the same as before. */

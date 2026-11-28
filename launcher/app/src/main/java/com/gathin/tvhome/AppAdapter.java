@@ -148,7 +148,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             Drawable icon = ri.loadIcon(pm);
             TileEntry entry = card != null ? new TileEntry(TileEntry.CARD, label, component, banner, icon, card.caption, card.accent)
                     : new TileEntry(label, component, banner, icon);
-            entry.art = images.art(pkg, label);
+            entry.art = images.art(pkg, icon);
             fresh.add(entry);
         }
         Collections.sort(fresh, (a, b) -> {
@@ -172,7 +172,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             TileEntry settings = new TileEntry(TileEntry.HOME_SETTINGS, ctx.getString(R.string.home_settings),
                     new ComponentName(ctx, HomeSettingsActivity.class), null,
                     ctx.getDrawable(R.drawable.ic_home_settings), null, 0);
-            settings.art = images.art(settings.pkg, settings.label);
+            settings.art = images.art(settings.pkg, settings.icon);
             fresh.add(settings);
         }
         docked = 0;
