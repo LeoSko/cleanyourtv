@@ -11,6 +11,9 @@ def localFile = rootProject.file('local.properties')
 if (localFile.exists()) localFile.withInputStream { localProps.load(it) }
 
 android {
+    buildFeatures {
+        buildConfig true
+    }
     namespace 'com.gathin.skywall'
     compileSdk 34
 
@@ -18,8 +21,8 @@ android {
         applicationId 'com.gathin.skywall'
         minSdk 26
         targetSdk 34
-        versionCode 17
-        versionName "1.16"
+        versionCode 18
+        versionName "1.17"
         resValue 'string', 'bridge_url', localProps.getProperty('tv.bridge.url', '')
         resValue 'string', 'bridge_token', localProps.getProperty('sky.phone.token', '')
     }

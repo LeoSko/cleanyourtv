@@ -20,6 +20,7 @@ import android.view.SurfaceHolder;
 
 import com.gathin.sky.Bing;
 import com.gathin.sky.Bitmaps;
+import com.gathin.sky.Net;
 import com.gathin.sky.SkyController;
 import com.gathin.sky.SkyModel;
 
@@ -195,6 +196,29 @@ public class SkyWallpaper extends WallpaperService {
             newPicture = false;
             colors = next;
             notifyColorsChanged();
+            report(hints(next));
+        }
+
+        /**
+         * The hints sent and, 5 s later, the hints the system keeps for the home screen, as a query on the
+         * bridge's picture request: nginx logs it, so a phone that still draws dark icons shows where the
+         * colors stop (FLEET-573). The bridge ignores the extra fields.
+         */
+        private void report(int sent) {
+            main.postDelayed(() -> worker.execute(() -> {
+                WallpaperColors kept = WallpaperManager.getInstance(SkyWallpaper.this)
+                        .getWallpaperColors(WallpaperManager.FLAG_SYSTEM);
+                String url = getString(R.string.bridge_url) + "/api/tv/device/sky/current?token="
+                        + getString(R.string.bridge_token) + "&from=skywall&v=" + BuildConfig.VERSION_NAME
+                        + "&sdk=" + Build.VERSION.SDK_INT + "&sent=" + sent
+                        + "&kept=" + (kept == null ? "none" : String.valueOf(hints(kept)))
+                        + "&primary=" + (kept == null ? "none" : Integer.toHexString(kept.getPrimaryColor().toArgb()));
+                try {
+                    Net.get(url);
+                } catch (IOException e) {
+                    Log.w(TAG, "colors report: " + e);
+                }
+            }), 5_000);
         }
 
         private int hints(WallpaperColors c) {
