@@ -111,7 +111,17 @@ from the modules in `web/sky/src` and the star catalog; run it after a change an
 serves it at `/api/tv/device/sky/web/index.html?token=T&facing=270`, so every route below is relative to it.
 
 - URL parameters: `token` (required), `facing` (default 180), `lat`, `lon` (default Limassol), and the debug
-  overrides `time=2026-11-12T19:30` (local time), `code=<WMO code>`, `clouds=<0-100>`, `shine=0` (no sun shine), `pack=<id>` (one pack, not the shared pick).
+  overrides `time=2026-11-12T19:30` (local time), `code=<WMO code>`, `clouds=<0-100>`, `shine=0` (no sun shine), `pack=<id>` (one pack, not the shared pick),
+  `motion=<seconds>` (every moving part held at that moment: two stills of one page are the same picture).
+- `scale=<0.25-1>` draws the sky's flow at that share of the resolution, `scale=auto` picks 0.5 once when a
+  frame takes over 30 ms after the warm-up; off (1) by default (FLEET-570).
+- Layers, bottom up (FLEET-570): the moving picture in its own WebGL canvas, a transparent overlay for stars
+  and weather (shrunk to 1x1 while it shows nothing), the sun's shine at a quarter of the size with
+  `mix-blend-mode: screen`, and the fade of a new pack. Nothing copies the WebGL picture into a 2D canvas. At
+  4K and up, each full-size canvas costs a 2 GB GPU much of its memory, so the page keeps few of them.
+- Lively spans the page over the real screens only: while a virtual display adapter (Sunshine's SudoMaker,
+  Parsec, IddSample) has a screen, `set.ps1` puts one sky per real screen and `heal.ps1` switches back and
+  forth within 2 minutes (`screens.ps1`).
 - All screens show the same pack: `GET /api/tv/device/sky/current?token=` gives `{"id"}`, read every 30
   seconds; without it, the first id of the index's `order`, else the first pack. A new id crossfades in.
 - The desktop takes no clicks: a double click once sent Next and moved every screen, the work PC too, back to
@@ -132,8 +142,10 @@ A slow camera drift moves near land more than far land. `d` is `depth.png` (0 fa
 - Path: `m(t) = (sin(2 pi t / 47 s), sin(2 pi t / 71 s + 1.3))`, a Lissajous curve that never repeats exactly.
 - Amplitude: `a = (0.008, 0.004 * W / H)` in uv units (0.8 % of the width across, half of that in height).
 - The shown pixel at `uv` takes the picture at `s = 0.5 + (uv - 0.5) * (1 - 2 a d) + a * m(t) * d`, with `d`
-  read at `s` (fixed-point loop, 4 steps on the web). The `(1 - 2 a d)` term zooms near land a little, so the
-  shift never reads outside the picture.
+  read at `s` (a march of 10 steps from near to far with a refine on the web). The `(1 - 2 a d)` term zooms
+  near land a little, so the shift never reads outside the picture. `|s - uv| <= 2 a d`, so a grid of the
+  nearest depth within that reach lets the march start one step above the first that can meet land: sky
+  pixels read the depth twice instead of eleven times, with the same output.
 - The sky mask moves with the land (read at `s`): the bodies, the clouds and the rays stay behind the hills.
 - The projector and the phone draw the warp as a mesh. Each vertex at `src` goes to
   `0.5 + (src - 0.5 - a * m(t) * d) / (1 - 2 a d)`, with `d` read at the vertex.
@@ -165,7 +177,9 @@ The rays read the cover of both layers.
 
 ### Frame rate
 
-- PC web page: 15 frames a second (40 ms under rain or snow): the drift is under half a pixel a frame at 4K.
+- PC web page: the picture draws when it moved a pixel since its last frame, at most 15 times a second (the
+  flow at the top of the sky moves `0.0015 W` a second: 11.5 frames at 7680 px wide, under 10 at 4K). The
+  overlay keeps the weather's rate (40 ms under rain or snow), the shine 10 frames a second.
 - Projector and phone: 15 frames a second (40 ms under rain or snow).
 - The motion runs on its own clock, which moves by at most 100 ms a frame: a late frame on a busy GPU slows
   the motion, it never jumps it.
