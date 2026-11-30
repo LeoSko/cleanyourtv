@@ -22,6 +22,7 @@ import java.util.concurrent.Executors;
  */
 public final class SkyRenderer {
     private static final String TAG = "SkyRenderer";
+    private static final long GLASS_RAIN_MS = 16;
 
     /** What the next composition shows: one pack on one surface at one instant, in one weather. */
     private static final class Request {
@@ -49,6 +50,9 @@ public final class SkyRenderer {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final WeatherLayer weather = new WeatherLayer();
+    /** RainGlass, made at the first rain on a canvas that can draw it; whether the last frame used it. */
+    private RainGlass rainGlass;
+    private boolean glassRain;
     private final Paint starPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     /** Worker side: the frame being composed into. */
     private SkyFrame working;
@@ -142,8 +146,20 @@ public final class SkyRenderer {
     /** Main thread; {@code uptime} in milliseconds drives the animation. */
     public void draw(Canvas canvas, long uptime) {
         if (!ready()) return;
+        glassRain = weather.rain() > 0 && RainGlass.usable(canvas);
+        if (!glassRain) {
+            drawScene(canvas, uptime, true);
+            return;
+        }
+        if (rainGlass == null) rainGlass = new RainGlass();
+        drawScene(rainGlass.begin(shownFrame.width, shownFrame.height), uptime, false);
+        rainGlass.end(canvas, uptime, weather.rain(), weather.slant(shownFrame), WeatherLayer.unit(shownFrame),
+                weather.rainLight());
+    }
+
+    private void drawScene(Canvas canvas, long uptime, boolean withRain) {
         shownFrame.draw(canvas, shown, stars, starPaint, uptime, flowDir);
-        weather.draw(canvas, shownFrame, uptime);
+        weather.draw(canvas, shownFrame, uptime, withRain);
         if (rays == null) return;
         rays.draw(canvas, uptime);
         if (!raysBusy && uptime - raysAt >= RAYS_MS) followClouds(uptime);
@@ -176,7 +192,9 @@ public final class SkyRenderer {
 
     /** Milliseconds until the next frame should be drawn; 0 before the first frame. The picture never stands still. */
     public long frameDelay() {
-        return ready() ? weather.frameDelay() : 0;
+        if (!ready()) return 0;
+        // The GPU rain is one pass: its drops run at the screen's rate, not the CPU rain's 25 a second.
+        return glassRain ? GLASS_RAIN_MS : weather.frameDelay();
     }
 
     void close() {

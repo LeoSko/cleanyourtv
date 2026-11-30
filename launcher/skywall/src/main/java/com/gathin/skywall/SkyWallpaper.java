@@ -2,6 +2,10 @@ package com.gathin.skywall;
 
 import android.app.WallpaperColors;
 import android.app.WallpaperManager;
+import android.content.BroadcastReceiver;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.ApplicationInfo;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
@@ -45,6 +49,9 @@ import java.util.concurrent.Executors;
  * dark icons from the top of the sky on screen, and the system theme (Material You) its colors from the
  * whole picture. Without them HyperOS took the sky for a light one and drew black icons on a night sky.
  *
+ * For tests a debug build takes the weather from a broadcast until code -1 (FLEET-577):
+ * {@code am broadcast -a com.gathin.skywall.SKY_DEBUG --ei code 63 --ei clouds 80}
+ *
  * Nothing runs while the wallpaper is hidden: the minute tick, the frames and the downloads all stop
  * in {@link Engine#onVisibilityChanged} and catch up when it shows again.
  */
@@ -87,6 +94,12 @@ public class SkyWallpaper extends WallpaperService {
         private long lastCheck;
         private long lastTap;
         private WallpaperColors colors;
+        private final BroadcastReceiver debug = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                controller.override(0, intent.getIntExtra("code", -1), intent.getIntExtra("clouds", -1));
+            }
+        };
         /** A new picture: the theme may take its colors. Between pictures only the icons' shade can change. */
         private boolean newPicture = true;
         /** The share of the screen's height, from the top, under the status bar and the shade's header. */
@@ -102,6 +115,14 @@ public class SkyWallpaper extends WallpaperService {
                     getResources().getInteger(R.integer.sky_facing), getString(R.string.bridge_url),
                     getString(R.string.bridge_token), this::onFrame);
             if (controller != null) controller.picture(Bing.id(preferences.getString("urlbase", "")));
+            if (controller != null && (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+                IntentFilter filter = new IntentFilter("com.gathin.skywall.SKY_DEBUG");
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    registerReceiver(debug, filter, Context.RECEIVER_EXPORTED);
+                } else {
+                    registerReceiver(debug, filter);
+                }
+            }
         }
 
         @Override
@@ -133,6 +154,9 @@ public class SkyWallpaper extends WallpaperService {
 
         @Override
         public void onDestroy() {
+            if (controller != null && (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+                unregisterReceiver(debug);
+            }
             main.removeCallbacksAndMessages(null);
             worker.shutdownNow();
             if (controller != null) controller.close();

@@ -93,6 +93,12 @@ Open-Meteo current values every 10 minutes: `weather_code`, `cloud_cover`, `prec
   wind (see Motion).
   Overcast also hides the stars and the bodies and dims the picture.
 - Rain, drizzle, showers: falling streaks, count from `precipitation`, slant from the wind.
+  On Android 13 and up with a hardware canvas (the phone), `RainGlass` draws all rain in one AGSL pass
+  over the recorded frame (FLEET-577): beads that grow and dry, runners that slide down in jerks and wipe a
+  trail with small drops in it, each drop a lens that shows the live scene upside down and soft, and two
+  sheets of thin streaks. Technique after Steinrucken's "Heartfelt" (Shadertoy, 2017), own code. The
+  projector and older Android keep the CPU rain (`RainLayer`, `GlassDrops`). A debug skywall build takes
+  `am broadcast -a com.gathin.skywall.SKY_DEBUG --ei code 65 --ei clouds 80` (code -1: real weather).
 - Snow: slow flakes.
 - Fog (codes 45, 48, or `visibility` under 1 km): fog layer weighted by `depth.png` (far is denser).
 - Thunderstorm (95-99): rain plus a rare flash.
@@ -183,7 +189,7 @@ The rays read the cover of both layers.
 - PC web page: the picture draws when it moved a pixel since its last frame, at most 15 times a second (the
   flow at the top of the sky moves `0.0015 W` a second: 11.5 frames at 7680 px wide, under 10 at 4K). The
   overlay keeps the weather's rate (40 ms under rain or snow), the shine 10 frames a second.
-- Projector and phone: 15 frames a second (40 ms under rain or snow).
+- Projector and phone: 15 frames a second (40 ms under rain or snow); the phone under GPU rain 60 (16 ms).
 - The motion runs on its own clock, which moves by at most 100 ms a frame: a late frame on a busy GPU slows
   the motion, it never jumps it.
 - No frames while the screen does not show the sky: Lively pauses the page, Home is not on screen, or the phone

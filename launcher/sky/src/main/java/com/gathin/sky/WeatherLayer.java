@@ -51,6 +51,8 @@ final class WeatherLayer {
     }
 
     private final Random random = new Random(7);
+    /** The daylight of the minute, 0 at night to 1 by day. */
+    private float day;
     private final RainLayer rain = new RainLayer();
     private final GlassDrops glass = new GlassDrops();
     private final float[] px = new float[MAX_PARTICLES];
@@ -83,7 +85,7 @@ final class WeatherLayer {
     void set(SkyModel.Effects effects, SkyFrame frame, Bitmap picture) {
         boolean recount = effects.snowFlakes != fx.snowFlakes;
         fx = effects;
-        float day = (float) Math.max(0, Math.min(1, (frame.sun.alt + 8) / 14));
+        day = (float) Math.max(0, Math.min(1, (frame.sun.alt + 8) / 14));
         rain.set(effects.rainDrops, day);
         glass.set(picture, Math.min(1, effects.rainDrops / 650f));
         Twilight.Glow glow = frame.glow;
@@ -99,11 +101,14 @@ final class WeatherLayer {
         }
     }
 
-    /** Draws one frame at {@code now} (uptime milliseconds). */
-    void draw(Canvas canvas, SkyFrame frame, long now) {
+    /**
+     * Draws one frame at {@code now} (uptime milliseconds); without {@code withRain} the rain is left to
+     * RainGlass, which draws it over the whole frame.
+     */
+    void draw(Canvas canvas, SkyFrame frame, long now, boolean withRain) {
         float dt = lastFrame == 0 ? 0 : Math.min(SkyMotion.MAX_STEP_MS / 1000f, (now - lastFrame) / 1000f);
         lastFrame = now;
-        float u = frame.projection.scale / ONE_PX_SCALE;
+        float u = unit(frame);
         dst.set(0, 0, frame.width, frame.height);
         if (fx.fog > 0) {
             // A slow breath keeps a thick fog from looking like a printed overlay.
@@ -115,13 +120,32 @@ final class WeatherLayer {
         }
         if (fx.clouds > 0.05f) drawClouds(canvas, frame, dt, u);
         float flash = fx.storm ? flash(now) : 0;
-        if (fx.rainDrops > 0) {
-            float slant = fx.windDx * frame.projection.scale / (1400 * u) + 0.05f;
-            rain.draw(canvas, frame, now, u, slant, flash);
+        if (fx.rainDrops > 0 && withRain) {
+            rain.draw(canvas, frame, now, u, slant(frame), flash);
             glass.draw(canvas, frame.width, frame.height, now, dt, u);
         }
         if (fx.snowFlakes > 0) drawSnow(canvas, frame, dt, u, now);
         if (flash > 0) canvas.drawColor(Math.round(flash * 0.55f * 255) << 24 | 0x00F4F6FF);
+    }
+
+    /** The rain's strength, 0 to 1; 0 without rain. */
+    float rain() {
+        return Math.min(1, fx.rainDrops / 650f);
+    }
+
+    /** The rain's light, 0 at night to 1 by day. */
+    float rainLight() {
+        return day;
+    }
+
+    /** The wind's slant of the rain, its x per y. */
+    float slant(SkyFrame frame) {
+        return fx.windDx * frame.projection.scale / (1400 * unit(frame)) + 0.05f;
+    }
+
+    /** Pixels per u, one pixel of a 1920-wide surface. */
+    static float unit(SkyFrame frame) {
+        return frame.projection.scale / ONE_PX_SCALE;
     }
 
     /** The bottom of the cloud band: a little under the horizon, where the far layer ends. */
