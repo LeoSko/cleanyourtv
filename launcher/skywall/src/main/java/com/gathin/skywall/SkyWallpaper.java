@@ -1,5 +1,6 @@
 package com.gathin.skywall;
 
+import android.app.WallpaperColors;
 import android.app.WallpaperManager;
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -8,6 +9,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -38,6 +40,10 @@ import java.util.concurrent.Executors;
  * A double tap on an empty part of the home screen is Next background: every screen (the projector, the
  * PCs) moves to the next picture with it (FLEET-332).
  *
+ * The wallpaper reports its colors (FLEET-573): the status bar and the notification shade take light or
+ * dark icons from the top of the sky on screen, and the system theme (Material You) its colors from the
+ * whole picture. Without them HyperOS took the sky for a light one and drew black icons on a night sky.
+ *
  * Nothing runs while the wallpaper is hidden: the minute tick, the frames and the downloads all stop
  * in {@link Engine#onVisibilityChanged} and catch up when it shows again.
  */
@@ -64,6 +70,7 @@ public class SkyWallpaper extends WallpaperService {
                 if (controller != null) controller.update();
                 checkPicture();
                 drawFrame();
+                updateColors();
                 main.postDelayed(this, MINUTE_MS);
             }
         };
@@ -78,6 +85,13 @@ public class SkyWallpaper extends WallpaperService {
         private boolean checking;
         private long lastCheck;
         private long lastTap;
+        private WallpaperColors colors;
+        /** A new picture: the theme may take its colors. Between pictures only the icons' shade can change. */
+        private boolean newPicture = true;
+        /** The share of the screen's height, from the top, under the status bar and the shade's header. */
+        private static final float TOP = 0.12f;
+        /** The frame for the colors is drawn at this share of the surface size. */
+        private static final float SAMPLE = 1 / 8f;
 
         @Override
         public void onCreate(SurfaceHolder holder) {
@@ -139,8 +153,52 @@ public class SkyWallpaper extends WallpaperService {
         }
 
         private void onFrame(boolean on) {
+            if (on && !live) newPicture = true;
             live = on;
             drawFrame();
+            updateColors();
+        }
+
+        @Override
+        public WallpaperColors onComputeColors() {
+            return colors;
+        }
+
+        /**
+         * The colors of the frame on screen. The system hears of them on a new picture or when the icons' shade
+         * flips (sunset, a cloud over the top): a new theme color recolors every app, so not once a minute.
+         */
+        private void updateColors() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1 || width == 0 || (!live && plain == null)) return;
+            int w = Math.max(1, Math.round(width * SAMPLE));
+            int h = Math.max(1, Math.round(height * SAMPLE));
+            Bitmap sample = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(sample);
+            canvas.scale(SAMPLE, SAMPLE);
+            if (live) controller.renderer().draw(canvas, SystemClock.uptimeMillis());
+            else drawPlain(canvas);
+            Bitmap top = Bitmap.createBitmap(sample, 0, 0, w, Math.max(1, Math.round(h * TOP)));
+            WallpaperColors topColors = WallpaperColors.fromBitmap(top);
+            WallpaperColors next = topColors;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                WallpaperColors whole = WallpaperColors.fromBitmap(sample);
+                next = new WallpaperColors(whole.getPrimaryColor(), whole.getSecondaryColor(),
+                        whole.getTertiaryColor(), topColors.getColorHints());
+            }
+            top.recycle();
+            sample.recycle();
+            if (colors != null && !newPicture && hints(colors) == hints(next)) return;
+            if (colors != null && !newPicture) {
+                next = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? new WallpaperColors(colors.getPrimaryColor(),
+                        colors.getSecondaryColor(), colors.getTertiaryColor(), next.getColorHints()) : next;
+            }
+            newPicture = false;
+            colors = next;
+            notifyColorsChanged();
+        }
+
+        private int hints(WallpaperColors c) {
+            return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? c.getColorHints() : 0;
         }
 
         /** One frame: the live sky when its frame is ready, else the plain picture; then the next one if it moves. */
@@ -177,7 +235,9 @@ public class SkyWallpaper extends WallpaperService {
                 Bitmap decoded = Bitmaps.decode(file, w, h);
                 main.post(() -> {
                     plain = decoded;
+                    newPicture = true;
                     drawFrame();
+                    updateColors();
                 });
             });
         }
