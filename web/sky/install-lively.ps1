@@ -6,7 +6,8 @@
 # Lively's library takes a local web wallpaper only, so a stub page there opens the hosted one, which
 # reads the sky packs with this PC's own read-only token.
 # The lock screen gets a still of the sky every 15 minutes (lockscreen.ps1), a sky that Lively left paused is
-# set again (heal.ps1; both, and explore.ps1, must sit next to this file),
+# set again (heal.ps1; both, and explore.ps1, set.ps1 and screens.ps1, must sit next to this file), no sky goes
+# on a virtual display (screens.ps1),
 # the screensaver is Lively's, so the idle screen shows the moving sky, and the desktop's right-click
 # menu gets "Next sky picture".
 #   powershell -ExecutionPolicy Bypass -File install-lively.ps1 -Token <token> -Facing 270
@@ -43,34 +44,9 @@ if (Test-Path $settings) {
         $fixed | Set-Content -Encoding UTF8 $settings
     }
 }
-# Lively drops the wallpaper when it is set while the lock screen is up ("WorkerW handle not found"), so
-# the set script tries again until Lively's layout lists the sky.
-# Each setwp closes the running player first, and that close sometimes throws in Lively ("Collection was
-# modified", a toast on the desktop). So an unlock does not set a sky that still runs. heal.ps1 passes
-# -Force, because its player runs but draws nothing.
+# set.ps1 sets the sky (again at logon, connect and unlock, below); screens.ps1 keeps it off virtual displays.
 $set = Join-Path $dir 'set.ps1'
-@"
-`$layout = Join-Path `$env:LOCALAPPDATA 'Lively Wallpaper\WallpaperLayout.json'
-`$player = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" |
-    Where-Object { `$_.CommandLine -match 'webview-exe-name=Lively' }
-if (`$args -notcontains '-Force' -and `$player -and
-    (Get-Content -Raw `$layout -ErrorAction SilentlyContinue) -match 'live-sky') { exit }
-for (`$i = 0; `$i -lt 30; `$i++) {
-    if (-not (Get-Process Lively -ErrorAction SilentlyContinue)) {
-        Start-Process '$lively'
-        Start-Sleep -Seconds 8
-    }
-    # A layout change closes the players too: two closes at once make the toast more likely.
-    if ((Get-Content -Raw '$settings' -ErrorAction SilentlyContinue) -notmatch '"WallpaperArrangement": 1') {
-        & '$lively' app --layout span
-        Start-Sleep -Seconds 3
-    }
-    & '$lively' setwp --file '$dir'
-    Start-Sleep -Seconds 5
-    if ((Get-Content -Raw `$layout -ErrorAction SilentlyContinue) -match 'live-sky') { break }
-    Start-Sleep -Seconds 15
-}
-"@ | Set-Content -Encoding UTF8 $set
+Copy-Item (Join-Path $PSScriptRoot 'set.ps1'), (Join-Path $PSScriptRoot 'screens.ps1') $dir -Force
 & powershell -NoProfile -ExecutionPolicy Bypass -File $set
 
 $user = "$env:USERDOMAIN\$env:USERNAME"
