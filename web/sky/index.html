@@ -1228,20 +1228,19 @@ class Living {
     gl.uniform2f(at.offset, mx, my);
     gl.uniform1i(at.split, split ? 1 : 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    this.measure(frame, start);
+    this.measure(start);
     return this.canvas;
   }
 
   // The cost of a frame, once, after the warm-up: each sampled frame is waited for. Under scale=auto a slow
   // GPU then gets the low-resolution flow pass, once, so the picture never changes later.
-  measure(frame, start) {
+  measure(start) {
     this.frames++;
     if (this.frames <= AUTO.warm || this.costs.length >= AUTO.samples) return;
     this.gl.readPixels(0, 0, 1, 1, this.gl.RGBA, this.gl.UNSIGNED_BYTE, new Uint8Array(4));
     this.costs.push(performance.now() - start);
     if (this.costs.length < AUTO.samples) return;
     const ms = [...this.costs].sort((a, b) => a - b)[AUTO.samples >> 1];
-    console.log(`living: ${ms.toFixed(1)} ms a frame at ${frame.width}x${frame.height}, flow scale ${this.scale}`);
     if (this.auto && ms > AUTO.ms) this.scale = AUTO.scale;
   }
 }
