@@ -208,7 +208,7 @@ public class SkyWallpaper extends WallpaperService {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 WallpaperColors whole = WallpaperColors.fromBitmap(sample);
                 next = new WallpaperColors(whole.getPrimaryColor(), whole.getSecondaryColor(),
-                        whole.getTertiaryColor(), topColors.getColorHints());
+                        whole.getTertiaryColor(), clear(topColors.getColorHints()));
             }
             top.recycle();
             sample.recycle();
@@ -243,6 +243,16 @@ public class SkyWallpaper extends WallpaperService {
                     Log.w(TAG, "colors report: " + e);
                 }
             }), 5_000);
+        }
+
+        /**
+         * One clear answer for the icons: dark text on a light top, else a dark theme. A mid-grey top gave
+         * neither, and HyperOS 4 then drew black icons on the night sky (FLEET-573).
+         */
+        private int clear(int hints) {
+            int keep = hints & ~(WallpaperColors.HINT_SUPPORTS_DARK_TEXT | WallpaperColors.HINT_SUPPORTS_DARK_THEME);
+            return keep | ((hints & WallpaperColors.HINT_SUPPORTS_DARK_TEXT) != 0
+                    ? WallpaperColors.HINT_SUPPORTS_DARK_TEXT : WallpaperColors.HINT_SUPPORTS_DARK_THEME);
         }
 
         private int hints(WallpaperColors c) {
