@@ -10,9 +10,11 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -104,6 +106,14 @@ public class SkyWallpaper extends WallpaperService {
         private boolean newPicture = true;
         /** The share of the screen's height, from the top, under the status bar and the shade's header. */
         private static final float TOP = 0.12f;
+        /**
+         * A light band under the status bar, on Xiaomi phones only. HyperOS 4 draws black status bar icons over
+         * any live wallpaper, whatever its colors say, so the icons need a light ground (FLEET-573). The colors
+         * leave the band out: elsewhere a light top turns all the home screen's text black.
+         */
+        private final Paint bar = Build.MANUFACTURER.equalsIgnoreCase("Xiaomi") ? new Paint() : null;
+        /** The status bar's height in pixels; the band fades out below it. */
+        private int barHeight;
         /** The frame for the colors is drawn at this share of the surface size. */
         private static final float SAMPLE = 1 / 8f;
 
@@ -130,6 +140,10 @@ public class SkyWallpaper extends WallpaperService {
             super.onSurfaceChanged(holder, format, surfaceWidth, surfaceHeight);
             width = surfaceWidth;
             height = surfaceHeight;
+            int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
+            barHeight = id != 0 ? getResources().getDimensionPixelSize(id) : Math.round(height * 0.04f);
+            if (bar != null) bar.setShader(new LinearGradient(0, 0, 0, barHeight * 1.6f, new int[] {0xE6FFFFFF, 0xCCFFFFFF, 0x00FFFFFF},
+                    new float[] {0, 0.62f, 1}, Shader.TileMode.CLAMP));
             if (controller != null) controller.setSize(width, height);
             loadPlain();
         }
@@ -269,11 +283,16 @@ public class SkyWallpaper extends WallpaperService {
             try {
                 if (live) controller.renderer().draw(canvas, SystemClock.uptimeMillis());
                 else drawPlain(canvas);
+                drawBar(canvas);
             } finally {
                 holder.unlockCanvasAndPost(canvas);
             }
             long delay = live ? controller.renderer().frameDelay() : 0;
             if (delay > 0) main.postDelayed(frame, delay);
+        }
+
+        private void drawBar(Canvas canvas) {
+            if (bar != null) canvas.drawRect(0, 0, width, barHeight * 1.6f, bar);
         }
 
         private void drawPlain(Canvas canvas) {
