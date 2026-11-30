@@ -18,7 +18,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $lively = Join-Path $env:LOCALAPPDATA 'Programs\Lively Wallpaper\Lively.exe'
 $dir = Join-Path $env:LOCALAPPDATA 'Lively Wallpaper\Library\wallpapers\live-sky'
-$url = "https://dash.seapy.org/api/tv/device/sky/web/index.html?token=$Token&facing=$Facing"
+# scale=auto: a slow GPU draws the sky's flow, and if still slow the moving picture, at half size (FLEET-570).
+$url = "https://dash.seapy.org/api/tv/device/sky/web/index.html?token=$Token&facing=$Facing&scale=auto"
 
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 @{

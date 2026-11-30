@@ -133,13 +133,14 @@ function link(gl, fragment, uniforms, units) {
   return { program, at };
 }
 
-// The flow pass's resolution under scale=auto when a frame takes longer than AUTO_MS, after WARM frames;
-// the cost is the median of SAMPLES frames, each waited for.
-const AUTO = { scale: 0.5, ms: 30, warm: 30, samples: 5 };
+// scale=auto on a slow GPU, after warm frames: a frame (the median of samples, each waited for) over flowMs
+// draws the flow at half resolution, and one still over pictureMs then draws the whole moving picture at half
+// size, stretched by CSS.
+const AUTO = { half: 0.5, flowMs: 30, pictureMs: 60, warm: 30, samples: 5 };
 
 export class Living {
   // Null when the browser has no WebGL: the page then shows the still picture. scale: the flow pass's share of
-  // the full resolution, 1 for none; 'auto' picks it from the measured frame time.
+  // the full resolution, 1 for none; 'auto' picks it, and the picture's size, from the measured frame time.
   static create(scale) {
     const canvas = document.createElement('canvas');
     const gl = canvas.getContext('webgl', { alpha: false, antialias: false, premultipliedAlpha: true });
@@ -187,6 +188,8 @@ export class Living {
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     this.auto = scale === 'auto';
     this.scale = this.auto ? 1 : Math.max(0.25, Math.min(1, Number(scale) || 1));
+    // The moving picture's share of the frame size.
+    this.size = 1;
     this.flownSize = '';
     this.frames = 0;
     this.costs = [];
@@ -247,10 +250,6 @@ export class Living {
   set(frame, base, bodies) {
     this.masks(frame);
     this.reach(frame);
-    if (this.canvas.width !== frame.width || this.canvas.height !== frame.height) {
-      this.canvas.width = frame.width;
-      this.canvas.height = frame.height;
-    }
     this.upload('base', base);
     this.upload('bodies', bodies);
     this.ready = true;
@@ -288,8 +287,13 @@ export class Living {
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
+    const w = Math.round(frame.width * this.size), h = Math.round(frame.height * this.size);
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w;
+      this.canvas.height = h;
+    }
     const at = this.picture.at;
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.viewport(0, 0, w, h);
     gl.useProgram(this.picture.program);
     shared(at);
     gl.uniform2f(at.amp, PATH.ax, PATH.ay * frame.width / frame.height);
@@ -300,15 +304,22 @@ export class Living {
     return this.canvas;
   }
 
-  // The cost of a frame, once, after the warm-up: each sampled frame is waited for. Under scale=auto a slow
-  // GPU then gets the low-resolution flow pass, once, so the picture never changes later.
+  // The cost of a frame after the warm-up: each sampled frame is waited for. Under scale=auto a slow GPU gets
+  // the half-resolution flow and is measured again, a still slow one the half-size picture: all within seconds
+  // of the start, so the picture never changes later.
   measure(start) {
     this.frames++;
     if (this.frames <= AUTO.warm || this.costs.length >= AUTO.samples) return;
     this.gl.readPixels(0, 0, 1, 1, this.gl.RGBA, this.gl.UNSIGNED_BYTE, new Uint8Array(4));
     this.costs.push(performance.now() - start);
-    if (this.costs.length < AUTO.samples) return;
+    if (!this.auto || this.costs.length < AUTO.samples) return;
     const ms = [...this.costs].sort((a, b) => a - b)[AUTO.samples >> 1];
-    if (this.auto && ms > AUTO.ms) this.scale = AUTO.scale;
+    if (this.scale === 1 && ms > AUTO.flowMs) {
+      this.scale = AUTO.half;
+      this.frames = 0;
+      this.costs = [];
+    } else if (this.size === 1 && ms > AUTO.pictureMs) {
+      this.size = AUTO.half;
+    }
   }
 }

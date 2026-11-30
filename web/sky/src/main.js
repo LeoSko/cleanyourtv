@@ -52,7 +52,8 @@ const api = new URL('../', location.href);
 const url = (path, extra = '') => `${new URL(path, api)}?token=${encodeURIComponent(TOKEN)}${extra}`;
 const weatherLayer = new WeatherLayer();
 // The moving picture (WebGL); without it the page shows the minute's still.
-// scale=<0.25..1> draws the sky's flow at that share of the resolution; scale=auto picks it for a slow GPU.
+// scale=<0.25..1> draws the sky's flow at that share of the resolution; scale=auto picks it, and on a slower
+// GPU a half-size moving picture, once after the start.
 const living = Living.create(query.get('scale') || 1);
 if (living) document.body.prepend(living.canvas);
 const state = {
@@ -170,7 +171,9 @@ function show(frame, result) {
     fadeCanvas.height = height;
     const last = fadeCanvas.getContext('2d');
     // The WebGL picture is readable only in the task that draws it.
-    if (living && living.ready) last.drawImage(living.render(old, state.drawn.t, weatherLayer.fx.windDx), 0, 0);
+    if (living && living.ready) {
+      last.drawImage(living.render(old, state.drawn.t, weatherLayer.fx.windDx), 0, 0, width, height);
+    }
     if (!canvas.hidden) last.drawImage(canvas, 0, 0);
     if (!shineCanvas.hidden) {
       last.globalCompositeOperation = 'screen';

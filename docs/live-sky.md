@@ -113,8 +113,11 @@ serves it at `/api/tv/device/sky/web/index.html?token=T&facing=270`, so every ro
 - URL parameters: `token` (required), `facing` (default 180), `lat`, `lon` (default Limassol), and the debug
   overrides `time=2026-11-12T19:30` (local time), `code=<WMO code>`, `clouds=<0-100>`, `shine=0` (no sun shine), `pack=<id>` (one pack, not the shared pick),
   `motion=<seconds>` (every moving part held at that moment: two stills of one page are the same picture).
-- `scale=<0.25-1>` draws the sky's flow at that share of the resolution, `scale=auto` picks 0.5 once when a
-  frame takes over 30 ms after the warm-up; off (1) by default (FLEET-570).
+- `scale=<0.25-1>` draws the sky's flow at that share of the resolution (1 by default). `scale=auto`, which
+  the installer sets on every PC (owner, FLEET-570), measures a frame after the warm-up: over 30 ms the flow
+  draws at half resolution and is measured again; still over 60 ms the whole moving picture draws at half
+  size, stretched by CSS (softer land, for a GPU like the work PC's 2 GB Quadro P400). Both happen within
+  seconds of the start, never later.
 - Layers, bottom up (FLEET-570): the moving picture in its own WebGL canvas, a transparent overlay for stars
   and weather (shrunk to 1x1 while it shows nothing), the sun's shine at a quarter of the size with
   `mix-blend-mode: screen`, and the fade of a new pack. Nothing copies the WebGL picture into a 2D canvas. At
