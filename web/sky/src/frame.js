@@ -51,7 +51,9 @@ function ellipse(ctx, oval, color, alpha) {
 
 // One pack on one surface. pack: {horizon, aspect, picture(variant) -> Promise<Image>, sky, depth (Images)}.
 export class SkyFrame {
-  constructor(pack, width, height, facing) {
+  // buffers: 2 to compose into the one not on screen; 1 when the picture is shown from a copy (WebGL), as each
+  // full-size canvas costs a small GPU much of its memory.
+  constructor(pack, width, height, facing, buffers) {
     this.pack = pack;
     this.width = width;
     this.height = height;
@@ -59,9 +61,8 @@ export class SkyFrame {
     this.sky = skyMask(pack.sky, false, this.cut, 0xffffff);
     this.fog = skyMask(pack.depth, true, this.cut, 0xc8cdd2);
     this.projection = SkyModel.projection(width, height, this.cut, pack.horizon, facing);
-    this.buffers = [layer(width, height), layer(width, height)];
+    this.buffers = Array.from({ length: buffers }, () => layer(width, height));
     this.overlay = layer(width / 2, height / 2);
-    this.scratch = layer(width, height);
     this.back = 0;
   }
 
@@ -73,18 +74,26 @@ export class SkyFrame {
     ctx.globalAlpha = 1;
   }
 
-  // The land takes a light tint of the glow.
+  // The half-size layer, cleared, drawn on in frame units.
+  half() {
+    const o = this.overlay.ctx, w = this.overlay.canvas.width, h = this.overlay.canvas.height;
+    o.setTransform(1, 0, 0, 1, 0, 0);
+    o.clearRect(0, 0, w, h);
+    o.setTransform(w / this.width, 0, 0, h / this.height, 0, 0);
+    return o;
+  }
+
+  // The land takes a light tint of the glow; a faint flat tint, so the half-size layer carries it.
   drawGrade(ctx, glow) {
     const grade = Twilight.grade(glow);
     if (grade <= 0.005) return;
-    const s = this.scratch.ctx;
-    s.globalCompositeOperation = 'copy';
+    const s = this.half();
     s.fillStyle = SkyModel.rgba(glow.color, grade);
     s.fillRect(0, 0, this.width, this.height);
     s.globalCompositeOperation = 'destination-out';
     this.sky.draw(s, this.width, this.height);
     s.globalCompositeOperation = 'source-over';
-    ctx.drawImage(this.scratch.canvas, 0, 0);
+    ctx.drawImage(this.overlay.canvas, 0, 0, this.width, this.height);
   }
 
   // The horizon glow on the sun's x, and the Belt of Venus over the earth's shadow on the far side.
@@ -101,10 +110,7 @@ export class SkyFrame {
   // The bodies on the half-size layer, cut by the sky mask, then stretched over the frame. living (optional)
   // takes the picture before the bodies and the uncut bodies layer, to move the picture under them.
   drawBodies(ctx, place, light, fx, living) {
-    const o = this.overlay.ctx, w = this.overlay.canvas.width, h = this.overlay.canvas.height;
-    o.setTransform(1, 0, 0, 1, 0, 0);
-    o.clearRect(0, 0, w, h);
-    o.setTransform(w / this.width, 0, 0, h / this.height, 0, 0);
+    const o = this.half();
     this.drawGlow(o, light.sun, light.glow);
     SkyBodies.draw(o, this.projection, place, fx, SunRays.clearAtSun(light.shine));
     if (living) living.set(this, ctx.canvas, this.overlay.canvas);
@@ -138,7 +144,7 @@ export class SkyFrame {
     const shine = SunRays.build(canvas, this, sun, fx, disc);
     this.drawBodies(ctx, place, { sun, glow, shine }, fx, living);
     const stars = SkyBodies.stars(this.projection, place, sun.alt, fx, this.sky);
-    this.back = 1 - this.back;
+    this.back = (this.back + 1) % this.buffers.length;
     return { canvas, stars, sun, glow, blend, shine };
   }
 }

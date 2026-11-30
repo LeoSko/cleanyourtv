@@ -1,4 +1,5 @@
 import { layer } from './model.js';
+import { VERTEX, FLOW_PASS, PICTURE } from './shaders.js';
 
 // The motion of the picture (docs/live-sky.md, Motion): a slow camera drift with depth parallax and the photo's
 // clouds flowing with the wind, drawn by WebGL from the minute's picture. The sky has depth 0, so the bodies stay
@@ -25,84 +26,14 @@ export function shift(t0, t1, width) {
   return width * Math.max(camera, FLOW.speed * Math.abs(t1 - t0));
 }
 
-const VERTEX = `
-attribute vec2 corner;
-varying vec2 uv;
-void main() {
-  uv = corner;
-  gl_Position = vec4(corner.x * 2.0 - 1.0, 1.0 - corner.y * 2.0, 0.0, 1.0);
-}`;
-
-const FRAGMENT = `
-precision highp float;
-uniform sampler2D base, bodies, sky, depth, moving;
-uniform vec4 cut;
-uniform vec2 amp, offset;
-uniform float horizon, phase, flow;
-varying vec2 uv;
-
-vec2 mask(vec2 p) { return mix(cut.xy, cut.zw, p); }
-
-// How much the picture may flow at p, 0 to 1 (flowMask).
-float clear(vec2 p) { return texture2D(moving, mask(p)).r; }
-
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-
-// Smooth value noise, 0 to 1.
-float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), f.x), f.y);
-}
-
-const int STEPS = 10;
-const float STEP = 1.0 / float(STEPS);
-
-// Where the picture point at depth d shows at this pixel.
-vec2 source(float d) { return 0.5 + (uv - 0.5) * (1.0 - 2.0 * amp * d) + amp * offset * d; }
-
-void main() {
-  // The source point s of this pixel: march from near to far and take the first land that reaches here, so
-  // near land covers far land; the step is refined between the last miss and the hit.
-  vec2 s = uv;
-  float before = 1.0 + STEP, missed = -1.0;
-  for (int i = 0; i <= STEPS; i++) {
-    float d = 1.0 - float(i) * STEP;
-    vec2 q = source(d);
-    float over = texture2D(depth, mask(q)).r - d;
-    if (over >= 0.0) {
-      s = i == 0 ? q : source(mix(d, before, over / (over - missed)));
-      break;
-    }
-    before = d;
-    missed = over;
-  }
-  float open = texture2D(sky, mask(s)).r;
-  vec3 color = texture2D(base, s).rgb;
-  if (open > 0.004) {
-    // Two phases of the flow; a sample that lands on the land gives way to the still picture.
-    float v = flow * max(0.0, horizon - s.y) / horizon;
-    float o = noise(s * vec2(3.0, 2.0));
-    float p0 = fract(phase + o), p1 = fract(phase + o + 0.5);
-    float w0 = 1.0 - abs(1.0 - 2.0 * p0);
-    vec2 a = s - vec2(v * p0, 0.0), b = s - vec2(v * p1, 0.0);
-    // Only clear sky moves and only clear sky is read: the soft rim of the mask holds land colour.
-    float ka = w0 * clear(a), kb = (1.0 - w0) * clear(b);
-    vec3 moved = texture2D(base, a).rgb * ka + texture2D(base, b).rgb * kb + color * (1.0 - ka - kb);
-    color = mix(color, moved, clear(s));
-  }
-  vec4 lit = texture2D(bodies, uv);
-  gl_FragColor = vec4(color * (1.0 - lit.a * open) + lit.rgb * open, 1.0);
-}`;
-
 const smooth = (a, b, x) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
 
-// The least (or most) value of a w x h map within r pixels, as two passes, one per axis.
-function spread(map, w, h, r, pick) {
-  const pass = (from, step, count, lines, lineStep) => {
+// The least (or most) value of a w x h map within rx pixels across and ry down, as two passes, one per axis.
+function spread(map, w, h, rx, ry, pick) {
+  const pass = (from, step, count, lines, lineStep, r) => {
     const out = new Float32Array(from.length);
     for (let line = 0; line < lines; line++) {
       const start = line * lineStep;
@@ -114,7 +45,7 @@ function spread(map, w, h, r, pick) {
     }
     return out;
   };
-  return pass(pass(map, 1, w, h, w), w, h, w, 1);
+  return pass(pass(map, 1, w, h, w, rx), w, h, w, 1, ry);
 }
 
 // Where the picture may flow, at the size of the sky mask: open sky 3 pixels away from land, and not near
@@ -144,13 +75,35 @@ export function flowMask(sky, day) {
   const blurred = read(value.canvas, 'blur(3px)').data;
   const dark = new Float32Array(w * h);
   for (let i = 0; i < dark.length; i++) dark[i] = Math.max(0, blurred[i * 4] - v[i]);
-  const eroded = spread(open, w, h, 3, Math.min);
-  const detail = spread(dark, w, h, 2, Math.max);
+  const eroded = spread(open, w, h, 3, 3, Math.min);
+  const detail = spread(dark, w, h, 2, 2, Math.max);
   const out = new ImageData(w, h);
   for (let i = 0; i < open.length; i++) {
     const f = Math.round(255 * smooth(0.92, 1, eroded[i]) * (1 - smooth(10, 25, detail[i])));
     out.data.set([f, f, f, 255], i * 4);
   }
+  return out;
+}
+
+// The cells of the reach grid, in depth-mask pixels on a side.
+const CELL = 4;
+
+// The nearest depth (0 to 255) that a march at each cell can meet, on a grid of CELL x CELL cells over the
+// depth mask: the most within the largest shift of a march, rx and ry mask pixels, and a cell more for the
+// texture's filtering.
+function reachOf(depth, rx, ry) {
+  const w = depth.width, h = depth.height, gw = Math.ceil(w / CELL), gh = Math.ceil(h / CELL);
+  const px = depth.getContext('2d').getImageData(0, 0, w, h).data;
+  const grid = new Float32Array(gw * gh);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = Math.floor(y / CELL) * gw + Math.floor(x / CELL);
+      grid[i] = Math.max(grid[i], px[(y * w + x) * 4]);
+    }
+  }
+  const near = spread(grid, gw, gh, Math.ceil(rx / CELL) + 1, Math.ceil(ry / CELL) + 1, Math.max);
+  const out = new ImageData(gw, gh);
+  for (let i = 0; i < near.length; i++) out.data.set([near[i], near[i], near[i], 255], i * 4);
   return out;
 }
 
@@ -162,52 +115,81 @@ function compile(gl, type, source) {
   return shader;
 }
 
+// The uniforms both programs set.
+const SHARED = ['cut', 'horizon', 'phase', 'flow'];
+
+// A program of the fragment shader, its uniforms and its samplers on their texture units.
+function link(gl, fragment, uniforms, units) {
+  const program = gl.createProgram();
+  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX));
+  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, fragment));
+  gl.bindAttribLocation(program, 0, 'corner');
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);
+  const at = {};
+  for (const name of uniforms) at[name] = gl.getUniformLocation(program, name);
+  for (const [name, unit] of Object.entries(units)) gl.uniform1i(gl.getUniformLocation(program, name), unit);
+  return { program, at };
+}
+
+// The flow pass's resolution under scale=auto when a frame takes longer than AUTO_MS, after WARM frames;
+// the cost is the median of SAMPLES frames, each waited for.
+const AUTO = { scale: 0.5, ms: 30, warm: 30, samples: 5 };
+
 export class Living {
-  // Null when the browser has no WebGL: the page then shows the still picture.
-  static create() {
+  // Null when the browser has no WebGL: the page then shows the still picture. scale: the flow pass's share of
+  // the full resolution, 1 for none; 'auto' picks it from the measured frame time.
+  static create(scale) {
     const canvas = document.createElement('canvas');
     const gl = canvas.getContext('webgl', { alpha: false, antialias: false, premultipliedAlpha: true });
     if (!gl) return null;
     try {
-      return new Living(canvas, gl);
+      return new Living(canvas, gl, scale);
     } catch (e) {
       console.warn('living', e);
       return null;
     }
   }
 
-  constructor(canvas, gl) {
+  constructor(canvas, gl, scale) {
     this.canvas = canvas;
     this.gl = gl;
-    const program = gl.createProgram();
-    gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX));
-    gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAGMENT));
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
-    gl.useProgram(program);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
-    const corner = gl.getAttribLocation(program, 'corner');
-    gl.enableVertexAttribArray(corner);
-    gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
-    this.at = {};
-    for (const name of ['cut', 'amp', 'offset', 'horizon', 'phase', 'flow']) {
-      this.at[name] = gl.getUniformLocation(program, name);
-    }
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     this.textures = {};
-    ['base', 'bodies', 'sky', 'depth', 'moving'].forEach((name, unit) => {
-      gl.uniform1i(gl.getUniformLocation(program, name), unit);
+    ['base', 'bodies', 'sky', 'depth', 'moving', 'reach', 'flown'].forEach((name, unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       const texture = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, texture);
       // Pictures of any size: no mipmaps, clamped edges (WebGL 1 shows a non-power-of-two texture black otherwise).
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      // The reach grid is a bound: blending two cells could lower it.
+      const filter = name === 'reach' ? gl.NEAREST : gl.LINEAR;
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       this.textures[name] = { unit, texture };
     });
+    // A texture the picture never samples still needs a size.
+    this.upload('flown', new ImageData(1, 1));
+    const units = (names) => Object.fromEntries(names.map((name) => [name, this.textures[name].unit]));
+    this.flowPass = link(gl, FLOW_PASS, SHARED, units(['base', 'moving']));
+    this.picture = link(gl, PICTURE, [...SHARED, 'amp', 'offset', 'split'],
+      units(['base', 'moving', 'bodies', 'sky', 'depth', 'reach', 'flown']));
+    // The flow pass draws into the flown texture.
+    this.target = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.target);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.textures.flown.texture, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    this.auto = scale === 'auto';
+    this.scale = this.auto ? 1 : Math.max(0.25, Math.min(1, Number(scale) || 1));
+    this.flownSize = '';
+    this.frames = 0;
+    this.costs = [];
     this.pack = null;
     this.flow = null;
     this.ready = false;
@@ -246,11 +228,25 @@ export class Living {
     g.globalCompositeOperation = 'lighten';
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) g.drawImage(depth, dx, dy);
     this.upload('depth', grown);
+    this.grown = grown;
+    this.reachFor = null;
+  }
+
+  // The reach grid of a frame: how far a march can shift, in depth-mask pixels, follows from the camera's
+  // amplitude, the frame's shape and the part of the pack it shows. |source(d) - uv| <= 2 amp d.
+  reach(frame) {
+    if (this.reachFor === frame) return;
+    this.reachFor = frame;
+    const [x0, y0, x1, y1] = frame.cut, { width, height } = this.grown;
+    const rx = 2 * PATH.ax * Math.abs(x1 - x0) * width;
+    const ry = 2 * PATH.ay * frame.width / frame.height * Math.abs(y1 - y0) * height;
+    this.upload('reach', reachOf(this.grown, rx, ry));
   }
 
   // The minute's picture without the bodies, and the bodies (glow, sun, moon, planets) on their own layer.
   set(frame, base, bodies) {
     this.masks(frame);
+    this.reach(frame);
     if (this.canvas.width !== frame.width || this.canvas.height !== frame.height) {
       this.canvas.width = frame.width;
       this.canvas.height = frame.height;
@@ -269,17 +265,51 @@ export class Living {
 
   // Draws the frame at the motion's clock t (seconds) into this.canvas; windDx gives the flow's direction.
   render(frame, t, windDx) {
-    const gl = this.gl, [mx, my] = path(t);
-    const cut = frame.cut;
+    const gl = this.gl, start = performance.now(), [mx, my] = path(t);
+    const shared = (at) => {
+      const cut = frame.cut;
+      gl.uniform4f(at.cut, cut[0], cut[1], cut[2], cut[3]);
+      gl.uniform1f(at.horizon, Math.max(0.05, frame.projection.horizonY / frame.height));
+      gl.uniform1f(at.phase, (t / FLOW.period) % 1);
+      // The shift over one period, in uv units: speed x period, toward the wind.
+      gl.uniform1f(at.flow, (windDx < 0 ? -1 : 1) * FLOW.speed * FLOW.period);
+    };
+    const split = this.scale < 1;
+    if (split) {
+      const w = Math.max(1, Math.round(frame.width * this.scale)), h = Math.max(1, Math.round(frame.height * this.scale));
+      if (this.flownSize !== `${w}x${h}`) {
+        this.flownSize = `${w}x${h}`;
+        this.upload('flown', new ImageData(w, h));
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.target);
+      gl.viewport(0, 0, w, h);
+      gl.useProgram(this.flowPass.program);
+      shared(this.flowPass.at);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+    const at = this.picture.at;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    gl.uniform4f(this.at.cut, cut[0], cut[1], cut[2], cut[3]);
-    gl.uniform2f(this.at.amp, PATH.ax, PATH.ay * frame.width / frame.height);
-    gl.uniform2f(this.at.offset, mx, my);
-    gl.uniform1f(this.at.horizon, Math.max(0.05, frame.projection.horizonY / frame.height));
-    gl.uniform1f(this.at.phase, (t / FLOW.period) % 1);
-    // The shift over one period, in uv units: speed x period, toward the wind.
-    gl.uniform1f(this.at.flow, (windDx < 0 ? -1 : 1) * FLOW.speed * FLOW.period);
+    gl.useProgram(this.picture.program);
+    shared(at);
+    gl.uniform2f(at.amp, PATH.ax, PATH.ay * frame.width / frame.height);
+    gl.uniform2f(at.offset, mx, my);
+    gl.uniform1i(at.split, split ? 1 : 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    this.measure(frame, start);
     return this.canvas;
+  }
+
+  // The cost of a frame, once, after the warm-up: each sampled frame is waited for. Under scale=auto a slow
+  // GPU then gets the low-resolution flow pass, once, so the picture never changes later.
+  measure(frame, start) {
+    this.frames++;
+    if (this.frames <= AUTO.warm || this.costs.length >= AUTO.samples) return;
+    this.gl.readPixels(0, 0, 1, 1, this.gl.RGBA, this.gl.UNSIGNED_BYTE, new Uint8Array(4));
+    this.costs.push(performance.now() - start);
+    if (this.costs.length < AUTO.samples) return;
+    const ms = [...this.costs].sort((a, b) => a - b)[AUTO.samples >> 1];
+    console.log(`living: ${ms.toFixed(1)} ms a frame at ${frame.width}x${frame.height}, flow scale ${this.scale}`);
+    if (this.auto && ms > AUTO.ms) this.scale = AUTO.scale;
   }
 }

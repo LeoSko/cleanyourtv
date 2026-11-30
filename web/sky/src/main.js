@@ -15,7 +15,9 @@ const number = (name, fallback) => {
 // The overlay: stars and weather over the moving picture, or the still picture without WebGL.
 const canvas = document.getElementById('sky');
 const ctx = canvas.getContext('2d');
-// The sun's shine, screened over the layers below by CSS.
+// The sun's shine, screened over the layers below by CSS. It is soft (a small ray map and a halo), so it draws
+// at a quarter of the size and CSS stretches it.
+const SHINE_SCALE = 0.25;
 const shineCanvas = document.getElementById('shine');
 const shineCtx = shineCanvas.getContext('2d');
 // The old pack's last frame while the new pack fades in.
@@ -50,7 +52,8 @@ const api = new URL('../', location.href);
 const url = (path, extra = '') => `${new URL(path, api)}?token=${encodeURIComponent(TOKEN)}${extra}`;
 const weatherLayer = new WeatherLayer();
 // The moving picture (WebGL); without it the page shows the minute's still.
-const living = Living.create();
+// scale=<0.25..1> draws the sky's flow at that share of the resolution; scale=auto picks it for a slow GPU.
+const living = Living.create(query.get('scale') || 1);
 if (living) document.body.prepend(living.canvas);
 const state = {
   revs: {}, order: [], wantedId: '', pack: null, frame: null, shown: null, fade: null,
@@ -155,32 +158,32 @@ async function target(width, height) {
   if (wantedId && (!pack || pack.id !== wantedId || pack.rev !== rev)) next = await loadPack(wantedId, rev);
   if (!next) return null;
   if (frame && frame.pack === next && frame.width === width && frame.height === height) return frame;
-  return new SkyFrame(next, width, height, FACING);
+  return new SkyFrame(next, width, height, FACING, living ? 1 : 2);
 }
 
 // The composed frame goes on screen; a new pack crossfades from a still of the old one.
 function show(frame, result) {
   const { width, height } = frame;
-  if (state.shown && state.pack !== frame.pack && canvas.width === width && canvas.height === height) {
+  const old = state.frame;
+  if (state.shown && state.pack !== frame.pack && old.width === width && old.height === height) {
     fadeCanvas.width = width;
     fadeCanvas.height = height;
-    const old = fadeCanvas.getContext('2d');
+    const last = fadeCanvas.getContext('2d');
     // The WebGL picture is readable only in the task that draws it.
-    if (living && living.ready) old.drawImage(living.render(state.frame, state.drawn.t, weatherLayer.fx.windDx), 0, 0);
-    old.drawImage(canvas, 0, 0);
+    if (living && living.ready) last.drawImage(living.render(old, state.drawn.t, weatherLayer.fx.windDx), 0, 0);
+    if (!canvas.hidden) last.drawImage(canvas, 0, 0);
     if (!shineCanvas.hidden) {
-      old.globalCompositeOperation = 'screen';
-      old.drawImage(shineCanvas, 0, 0);
+      last.globalCompositeOperation = 'screen';
+      last.drawImage(shineCanvas, 0, 0, width, height);
     }
     fadeCanvas.style.opacity = 1;
     fadeCanvas.hidden = false;
     state.fade = { start: performance.now() };
   }
-  for (const c of [canvas, shineCanvas]) {
-    if (c.width !== width || c.height !== height) {
-      c.width = width;
-      c.height = height;
-    }
+  const small = [Math.ceil(width * SHINE_SCALE), Math.ceil(height * SHINE_SCALE)];
+  if (shineCanvas.width !== small[0] || shineCanvas.height !== small[1]) {
+    [shineCanvas.width, shineCanvas.height] = small;
+    shineCtx.setTransform(SHINE_SCALE, 0, 0, SHINE_SCALE, 0, 0);
   }
   state.pack = frame.pack;
   state.frame = frame;
@@ -220,6 +223,8 @@ function drawFade(now) {
   if (t >= 1) {
     state.fade = null;
     fadeCanvas.hidden = true;
+    // A full-size canvas costs a small GPU much of its memory: keep none while no fade runs.
+    fadeCanvas.width = fadeCanvas.height = 1;
     return;
   }
   fadeCanvas.style.opacity = 1 - t * t * (3 - 2 * t);
@@ -254,7 +259,14 @@ function drawOverlay(shown, frame, now, still) {
     if (now - drawn.overlayAt < delay) return delay - (now - drawn.overlayAt);
   }
   const used = still || shown.stars.length > 0 || SkyModel.animated(weatherLayer.fx);
-  if (drawn.overlayUsed) ctx.clearRect(0, 0, canvas.width, canvas.height);
+  // Full size only while it shows something: a full-size canvas costs a small GPU much of its memory.
+  const [w, h] = used ? [frame.width, frame.height] : [1, 1];
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  } else if (drawn.overlayUsed) {
+    ctx.clearRect(0, 0, w, h);
+  }
   if (still) ctx.drawImage(shown.canvas, 0, 0);
   if (used) {
     SkyBodies.twinkle(ctx, shown.stars, now);
@@ -281,7 +293,7 @@ function drawShine(shown, frame, now) {
     if (cover) SunRays.occlude(shine, cover);
   }
   if (drawn.shine === shown && now - drawn.shineAt < SunRays.FRAME_MS) return SunRays.FRAME_MS - (now - drawn.shineAt);
-  shineCtx.clearRect(0, 0, shineCanvas.width, shineCanvas.height);
+  shineCtx.clearRect(0, 0, frame.width, frame.height);
   SunRays.draw(shineCtx, shine, now);
   drawn.shine = shown;
   drawn.shineAt = now;

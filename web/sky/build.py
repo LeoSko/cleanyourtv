@@ -19,6 +19,7 @@ SOURCES = [
     "twilight",
     "bodies",
     "rays",
+    "shaders",
     "living",
     "frame",
     "rain",

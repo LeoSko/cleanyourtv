@@ -829,8 +829,109 @@ function draw(ctx, shine, now) {
 return { FRAME_MS, build, occlude, GRID, clearAtSun, draw };
 })();
 
+const m_shaders = (() => {
+// The GLSL of the moving picture (living.js, docs/live-sky.md, Motion).
+
+const VERTEX = `
+attribute vec2 corner;
+varying vec2 uv;
+void main() {
+  uv = corner;
+  gl_Position = vec4(corner.x * 2.0 - 1.0, 1.0 - corner.y * 2.0, 0.0, 1.0);
+}`;
+
+// What both passes share: the masks and the flow of the picture's clouds.
+const COMMON = `
+precision highp float;
+uniform sampler2D base, moving;
+uniform vec4 cut;
+uniform float horizon, phase, flow;
+varying vec2 uv;
+
+vec2 mask(vec2 p) { return mix(cut.xy, cut.zw, p); }
+
+// How much the picture may flow at p, 0 to 1 (flowMask).
+float clear(vec2 p) { return texture2D(moving, mask(p)).r; }
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+// Smooth value noise, 0 to 1.
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), f.x), f.y);
+}
+
+// The sky at s with its clouds flowed, from the still colour there: two phases of the flow; a sample that
+// lands on the land gives way to the still picture.
+vec3 flowed(vec2 s, vec3 still) {
+  float v = flow * max(0.0, horizon - s.y) / horizon;
+  float o = noise(s * vec2(3.0, 2.0));
+  float p0 = fract(phase + o), p1 = fract(phase + o + 0.5);
+  float w0 = 1.0 - abs(1.0 - 2.0 * p0);
+  vec2 a = s - vec2(v * p0, 0.0), b = s - vec2(v * p1, 0.0);
+  // Only clear sky moves and only clear sky is read: the soft rim of the mask holds land colour.
+  float ka = w0 * clear(a), kb = (1.0 - w0) * clear(b);
+  return texture2D(base, a).rgb * ka + texture2D(base, b).rgb * kb + still * (1.0 - ka - kb);
+}
+`;
+
+// The flowed sky alone, at a lower resolution: the sky has depth 0, so it does not move with the camera.
+const FLOW_PASS = `${COMMON}
+void main() {
+  vec3 still = texture2D(base, uv).rgb;
+  // Where nothing may flow the picture pass does not read this.
+  if (clear(uv) > 0.0) still = flowed(uv, still);
+  gl_FragColor = vec4(still, 1.0);
+}`;
+
+// The picture: the camera's parallax, the flowed sky (here, or from the flow pass when split) and the bodies.
+const PICTURE = `${COMMON}
+uniform sampler2D bodies, sky, depth, reach, flown;
+uniform vec2 amp, offset;
+uniform bool split;
+
+const int STEPS = 10;
+const float STEP = 1.0 / float(STEPS);
+
+// Where the picture point at depth d shows at this pixel.
+vec2 source(float d) { return 0.5 + (uv - 0.5) * (1.0 - 2.0 * amp * d) + amp * offset * d; }
+
+void main() {
+  // The source point s of this pixel: march from near to far and take the first land that reaches here, so
+  // near land covers far land; the step is refined between the last miss and the hit.
+  vec2 s = uv;
+  float before = 1.0 + STEP, missed = -1.0;
+  // No land within this pixel's reach is nearer than top, so the steps above it all miss: start one step
+  // before the first that can hit, for the refine.
+  int first = int(floor((1.0 - texture2D(reach, mask(uv)).r) * float(STEPS))) - 1;
+  for (int i = 0; i <= STEPS; i++) {
+    if (i < first) continue;
+    float d = 1.0 - float(i) * STEP;
+    vec2 q = source(d);
+    float over = texture2D(depth, mask(q)).r - d;
+    if (over >= 0.0) {
+      s = i == 0 ? q : source(mix(d, before, over / (over - missed)));
+      break;
+    }
+    before = d;
+    missed = over;
+  }
+  float open = texture2D(sky, mask(s)).r;
+  vec3 color = texture2D(base, s).rgb;
+  float k = open > 0.004 ? clear(s) : 0.0;
+  // The flow pass drew bottom up (row 0 of a framebuffer is its bottom); the pictures are uploaded top down.
+  if (k > 0.0) color = mix(color, split ? texture2D(flown, vec2(s.x, 1.0 - s.y)).rgb : flowed(s, color), k);
+  vec4 lit = texture2D(bodies, uv);
+  gl_FragColor = vec4(color * (1.0 - lit.a * open) + lit.rgb * open, 1.0);
+}`;
+
+return { VERTEX, FLOW_PASS, PICTURE };
+})();
+
 const m_living = (() => {
 const { layer } = m_model;
+const { VERTEX, FLOW_PASS, PICTURE } = m_shaders;
 
 // The motion of the picture (docs/live-sky.md, Motion): a slow camera drift with depth parallax and the photo's
 // clouds flowing with the wind, drawn by WebGL from the minute's picture. The sky has depth 0, so the bodies stay
@@ -857,84 +958,14 @@ function shift(t0, t1, width) {
   return width * Math.max(camera, FLOW.speed * Math.abs(t1 - t0));
 }
 
-const VERTEX = `
-attribute vec2 corner;
-varying vec2 uv;
-void main() {
-  uv = corner;
-  gl_Position = vec4(corner.x * 2.0 - 1.0, 1.0 - corner.y * 2.0, 0.0, 1.0);
-}`;
-
-const FRAGMENT = `
-precision highp float;
-uniform sampler2D base, bodies, sky, depth, moving;
-uniform vec4 cut;
-uniform vec2 amp, offset;
-uniform float horizon, phase, flow;
-varying vec2 uv;
-
-vec2 mask(vec2 p) { return mix(cut.xy, cut.zw, p); }
-
-// How much the picture may flow at p, 0 to 1 (flowMask).
-float clear(vec2 p) { return texture2D(moving, mask(p)).r; }
-
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-
-// Smooth value noise, 0 to 1.
-float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), f.x), f.y);
-}
-
-const int STEPS = 10;
-const float STEP = 1.0 / float(STEPS);
-
-// Where the picture point at depth d shows at this pixel.
-vec2 source(float d) { return 0.5 + (uv - 0.5) * (1.0 - 2.0 * amp * d) + amp * offset * d; }
-
-void main() {
-  // The source point s of this pixel: march from near to far and take the first land that reaches here, so
-  // near land covers far land; the step is refined between the last miss and the hit.
-  vec2 s = uv;
-  float before = 1.0 + STEP, missed = -1.0;
-  for (int i = 0; i <= STEPS; i++) {
-    float d = 1.0 - float(i) * STEP;
-    vec2 q = source(d);
-    float over = texture2D(depth, mask(q)).r - d;
-    if (over >= 0.0) {
-      s = i == 0 ? q : source(mix(d, before, over / (over - missed)));
-      break;
-    }
-    before = d;
-    missed = over;
-  }
-  float open = texture2D(sky, mask(s)).r;
-  vec3 color = texture2D(base, s).rgb;
-  if (open > 0.004) {
-    // Two phases of the flow; a sample that lands on the land gives way to the still picture.
-    float v = flow * max(0.0, horizon - s.y) / horizon;
-    float o = noise(s * vec2(3.0, 2.0));
-    float p0 = fract(phase + o), p1 = fract(phase + o + 0.5);
-    float w0 = 1.0 - abs(1.0 - 2.0 * p0);
-    vec2 a = s - vec2(v * p0, 0.0), b = s - vec2(v * p1, 0.0);
-    // Only clear sky moves and only clear sky is read: the soft rim of the mask holds land colour.
-    float ka = w0 * clear(a), kb = (1.0 - w0) * clear(b);
-    vec3 moved = texture2D(base, a).rgb * ka + texture2D(base, b).rgb * kb + color * (1.0 - ka - kb);
-    color = mix(color, moved, clear(s));
-  }
-  vec4 lit = texture2D(bodies, uv);
-  gl_FragColor = vec4(color * (1.0 - lit.a * open) + lit.rgb * open, 1.0);
-}`;
-
 const smooth = (a, b, x) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
 
-// The least (or most) value of a w x h map within r pixels, as two passes, one per axis.
-function spread(map, w, h, r, pick) {
-  const pass = (from, step, count, lines, lineStep) => {
+// The least (or most) value of a w x h map within rx pixels across and ry down, as two passes, one per axis.
+function spread(map, w, h, rx, ry, pick) {
+  const pass = (from, step, count, lines, lineStep, r) => {
     const out = new Float32Array(from.length);
     for (let line = 0; line < lines; line++) {
       const start = line * lineStep;
@@ -946,7 +977,7 @@ function spread(map, w, h, r, pick) {
     }
     return out;
   };
-  return pass(pass(map, 1, w, h, w), w, h, w, 1);
+  return pass(pass(map, 1, w, h, w, rx), w, h, w, 1, ry);
 }
 
 // Where the picture may flow, at the size of the sky mask: open sky 3 pixels away from land, and not near
@@ -976,13 +1007,35 @@ function flowMask(sky, day) {
   const blurred = read(value.canvas, 'blur(3px)').data;
   const dark = new Float32Array(w * h);
   for (let i = 0; i < dark.length; i++) dark[i] = Math.max(0, blurred[i * 4] - v[i]);
-  const eroded = spread(open, w, h, 3, Math.min);
-  const detail = spread(dark, w, h, 2, Math.max);
+  const eroded = spread(open, w, h, 3, 3, Math.min);
+  const detail = spread(dark, w, h, 2, 2, Math.max);
   const out = new ImageData(w, h);
   for (let i = 0; i < open.length; i++) {
     const f = Math.round(255 * smooth(0.92, 1, eroded[i]) * (1 - smooth(10, 25, detail[i])));
     out.data.set([f, f, f, 255], i * 4);
   }
+  return out;
+}
+
+// The cells of the reach grid, in depth-mask pixels on a side.
+const CELL = 4;
+
+// The nearest depth (0 to 255) that a march at each cell can meet, on a grid of CELL x CELL cells over the
+// depth mask: the most within the largest shift of a march, rx and ry mask pixels, and a cell more for the
+// texture's filtering.
+function reachOf(depth, rx, ry) {
+  const w = depth.width, h = depth.height, gw = Math.ceil(w / CELL), gh = Math.ceil(h / CELL);
+  const px = depth.getContext('2d').getImageData(0, 0, w, h).data;
+  const grid = new Float32Array(gw * gh);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = Math.floor(y / CELL) * gw + Math.floor(x / CELL);
+      grid[i] = Math.max(grid[i], px[(y * w + x) * 4]);
+    }
+  }
+  const near = spread(grid, gw, gh, Math.ceil(rx / CELL) + 1, Math.ceil(ry / CELL) + 1, Math.max);
+  const out = new ImageData(gw, gh);
+  for (let i = 0; i < near.length; i++) out.data.set([near[i], near[i], near[i], 255], i * 4);
   return out;
 }
 
@@ -994,52 +1047,81 @@ function compile(gl, type, source) {
   return shader;
 }
 
+// The uniforms both programs set.
+const SHARED = ['cut', 'horizon', 'phase', 'flow'];
+
+// A program of the fragment shader, its uniforms and its samplers on their texture units.
+function link(gl, fragment, uniforms, units) {
+  const program = gl.createProgram();
+  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX));
+  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, fragment));
+  gl.bindAttribLocation(program, 0, 'corner');
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);
+  const at = {};
+  for (const name of uniforms) at[name] = gl.getUniformLocation(program, name);
+  for (const [name, unit] of Object.entries(units)) gl.uniform1i(gl.getUniformLocation(program, name), unit);
+  return { program, at };
+}
+
+// The flow pass's resolution under scale=auto when a frame takes longer than AUTO_MS, after WARM frames;
+// the cost is the median of SAMPLES frames, each waited for.
+const AUTO = { scale: 0.5, ms: 30, warm: 30, samples: 5 };
+
 class Living {
-  // Null when the browser has no WebGL: the page then shows the still picture.
-  static create() {
+  // Null when the browser has no WebGL: the page then shows the still picture. scale: the flow pass's share of
+  // the full resolution, 1 for none; 'auto' picks it from the measured frame time.
+  static create(scale) {
     const canvas = document.createElement('canvas');
     const gl = canvas.getContext('webgl', { alpha: false, antialias: false, premultipliedAlpha: true });
     if (!gl) return null;
     try {
-      return new Living(canvas, gl);
+      return new Living(canvas, gl, scale);
     } catch (e) {
       console.warn('living', e);
       return null;
     }
   }
 
-  constructor(canvas, gl) {
+  constructor(canvas, gl, scale) {
     this.canvas = canvas;
     this.gl = gl;
-    const program = gl.createProgram();
-    gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX));
-    gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAGMENT));
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
-    gl.useProgram(program);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
-    const corner = gl.getAttribLocation(program, 'corner');
-    gl.enableVertexAttribArray(corner);
-    gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
-    this.at = {};
-    for (const name of ['cut', 'amp', 'offset', 'horizon', 'phase', 'flow']) {
-      this.at[name] = gl.getUniformLocation(program, name);
-    }
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     this.textures = {};
-    ['base', 'bodies', 'sky', 'depth', 'moving'].forEach((name, unit) => {
-      gl.uniform1i(gl.getUniformLocation(program, name), unit);
+    ['base', 'bodies', 'sky', 'depth', 'moving', 'reach', 'flown'].forEach((name, unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       const texture = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, texture);
       // Pictures of any size: no mipmaps, clamped edges (WebGL 1 shows a non-power-of-two texture black otherwise).
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      // The reach grid is a bound: blending two cells could lower it.
+      const filter = name === 'reach' ? gl.NEAREST : gl.LINEAR;
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       this.textures[name] = { unit, texture };
     });
+    // A texture the picture never samples still needs a size.
+    this.upload('flown', new ImageData(1, 1));
+    const units = (names) => Object.fromEntries(names.map((name) => [name, this.textures[name].unit]));
+    this.flowPass = link(gl, FLOW_PASS, SHARED, units(['base', 'moving']));
+    this.picture = link(gl, PICTURE, [...SHARED, 'amp', 'offset', 'split'],
+      units(['base', 'moving', 'bodies', 'sky', 'depth', 'reach', 'flown']));
+    // The flow pass draws into the flown texture.
+    this.target = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.target);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.textures.flown.texture, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    this.auto = scale === 'auto';
+    this.scale = this.auto ? 1 : Math.max(0.25, Math.min(1, Number(scale) || 1));
+    this.flownSize = '';
+    this.frames = 0;
+    this.costs = [];
     this.pack = null;
     this.flow = null;
     this.ready = false;
@@ -1078,11 +1160,25 @@ class Living {
     g.globalCompositeOperation = 'lighten';
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) g.drawImage(depth, dx, dy);
     this.upload('depth', grown);
+    this.grown = grown;
+    this.reachFor = null;
+  }
+
+  // The reach grid of a frame: how far a march can shift, in depth-mask pixels, follows from the camera's
+  // amplitude, the frame's shape and the part of the pack it shows. |source(d) - uv| <= 2 amp d.
+  reach(frame) {
+    if (this.reachFor === frame) return;
+    this.reachFor = frame;
+    const [x0, y0, x1, y1] = frame.cut, { width, height } = this.grown;
+    const rx = 2 * PATH.ax * Math.abs(x1 - x0) * width;
+    const ry = 2 * PATH.ay * frame.width / frame.height * Math.abs(y1 - y0) * height;
+    this.upload('reach', reachOf(this.grown, rx, ry));
   }
 
   // The minute's picture without the bodies, and the bodies (glow, sun, moon, planets) on their own layer.
   set(frame, base, bodies) {
     this.masks(frame);
+    this.reach(frame);
     if (this.canvas.width !== frame.width || this.canvas.height !== frame.height) {
       this.canvas.width = frame.width;
       this.canvas.height = frame.height;
@@ -1101,18 +1197,52 @@ class Living {
 
   // Draws the frame at the motion's clock t (seconds) into this.canvas; windDx gives the flow's direction.
   render(frame, t, windDx) {
-    const gl = this.gl, [mx, my] = path(t);
-    const cut = frame.cut;
+    const gl = this.gl, start = performance.now(), [mx, my] = path(t);
+    const shared = (at) => {
+      const cut = frame.cut;
+      gl.uniform4f(at.cut, cut[0], cut[1], cut[2], cut[3]);
+      gl.uniform1f(at.horizon, Math.max(0.05, frame.projection.horizonY / frame.height));
+      gl.uniform1f(at.phase, (t / FLOW.period) % 1);
+      // The shift over one period, in uv units: speed x period, toward the wind.
+      gl.uniform1f(at.flow, (windDx < 0 ? -1 : 1) * FLOW.speed * FLOW.period);
+    };
+    const split = this.scale < 1;
+    if (split) {
+      const w = Math.max(1, Math.round(frame.width * this.scale)), h = Math.max(1, Math.round(frame.height * this.scale));
+      if (this.flownSize !== `${w}x${h}`) {
+        this.flownSize = `${w}x${h}`;
+        this.upload('flown', new ImageData(w, h));
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.target);
+      gl.viewport(0, 0, w, h);
+      gl.useProgram(this.flowPass.program);
+      shared(this.flowPass.at);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+    const at = this.picture.at;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    gl.uniform4f(this.at.cut, cut[0], cut[1], cut[2], cut[3]);
-    gl.uniform2f(this.at.amp, PATH.ax, PATH.ay * frame.width / frame.height);
-    gl.uniform2f(this.at.offset, mx, my);
-    gl.uniform1f(this.at.horizon, Math.max(0.05, frame.projection.horizonY / frame.height));
-    gl.uniform1f(this.at.phase, (t / FLOW.period) % 1);
-    // The shift over one period, in uv units: speed x period, toward the wind.
-    gl.uniform1f(this.at.flow, (windDx < 0 ? -1 : 1) * FLOW.speed * FLOW.period);
+    gl.useProgram(this.picture.program);
+    shared(at);
+    gl.uniform2f(at.amp, PATH.ax, PATH.ay * frame.width / frame.height);
+    gl.uniform2f(at.offset, mx, my);
+    gl.uniform1i(at.split, split ? 1 : 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    this.measure(frame, start);
     return this.canvas;
+  }
+
+  // The cost of a frame, once, after the warm-up: each sampled frame is waited for. Under scale=auto a slow
+  // GPU then gets the low-resolution flow pass, once, so the picture never changes later.
+  measure(frame, start) {
+    this.frames++;
+    if (this.frames <= AUTO.warm || this.costs.length >= AUTO.samples) return;
+    this.gl.readPixels(0, 0, 1, 1, this.gl.RGBA, this.gl.UNSIGNED_BYTE, new Uint8Array(4));
+    this.costs.push(performance.now() - start);
+    if (this.costs.length < AUTO.samples) return;
+    const ms = [...this.costs].sort((a, b) => a - b)[AUTO.samples >> 1];
+    console.log(`living: ${ms.toFixed(1)} ms a frame at ${frame.width}x${frame.height}, flow scale ${this.scale}`);
+    if (this.auto && ms > AUTO.ms) this.scale = AUTO.scale;
   }
 }
 
@@ -1173,7 +1303,9 @@ function ellipse(ctx, oval, color, alpha) {
 
 // One pack on one surface. pack: {horizon, aspect, picture(variant) -> Promise<Image>, sky, depth (Images)}.
 class SkyFrame {
-  constructor(pack, width, height, facing) {
+  // buffers: 2 to compose into the one not on screen; 1 when the picture is shown from a copy (WebGL), as each
+  // full-size canvas costs a small GPU much of its memory.
+  constructor(pack, width, height, facing, buffers) {
     this.pack = pack;
     this.width = width;
     this.height = height;
@@ -1181,9 +1313,8 @@ class SkyFrame {
     this.sky = skyMask(pack.sky, false, this.cut, 0xffffff);
     this.fog = skyMask(pack.depth, true, this.cut, 0xc8cdd2);
     this.projection = SkyModel.projection(width, height, this.cut, pack.horizon, facing);
-    this.buffers = [layer(width, height), layer(width, height)];
+    this.buffers = Array.from({ length: buffers }, () => layer(width, height));
     this.overlay = layer(width / 2, height / 2);
-    this.scratch = layer(width, height);
     this.back = 0;
   }
 
@@ -1195,18 +1326,26 @@ class SkyFrame {
     ctx.globalAlpha = 1;
   }
 
-  // The land takes a light tint of the glow.
+  // The half-size layer, cleared, drawn on in frame units.
+  half() {
+    const o = this.overlay.ctx, w = this.overlay.canvas.width, h = this.overlay.canvas.height;
+    o.setTransform(1, 0, 0, 1, 0, 0);
+    o.clearRect(0, 0, w, h);
+    o.setTransform(w / this.width, 0, 0, h / this.height, 0, 0);
+    return o;
+  }
+
+  // The land takes a light tint of the glow; a faint flat tint, so the half-size layer carries it.
   drawGrade(ctx, glow) {
     const grade = Twilight.grade(glow);
     if (grade <= 0.005) return;
-    const s = this.scratch.ctx;
-    s.globalCompositeOperation = 'copy';
+    const s = this.half();
     s.fillStyle = SkyModel.rgba(glow.color, grade);
     s.fillRect(0, 0, this.width, this.height);
     s.globalCompositeOperation = 'destination-out';
     this.sky.draw(s, this.width, this.height);
     s.globalCompositeOperation = 'source-over';
-    ctx.drawImage(this.scratch.canvas, 0, 0);
+    ctx.drawImage(this.overlay.canvas, 0, 0, this.width, this.height);
   }
 
   // The horizon glow on the sun's x, and the Belt of Venus over the earth's shadow on the far side.
@@ -1223,10 +1362,7 @@ class SkyFrame {
   // The bodies on the half-size layer, cut by the sky mask, then stretched over the frame. living (optional)
   // takes the picture before the bodies and the uncut bodies layer, to move the picture under them.
   drawBodies(ctx, place, light, fx, living) {
-    const o = this.overlay.ctx, w = this.overlay.canvas.width, h = this.overlay.canvas.height;
-    o.setTransform(1, 0, 0, 1, 0, 0);
-    o.clearRect(0, 0, w, h);
-    o.setTransform(w / this.width, 0, 0, h / this.height, 0, 0);
+    const o = this.half();
     this.drawGlow(o, light.sun, light.glow);
     SkyBodies.draw(o, this.projection, place, fx, SunRays.clearAtSun(light.shine));
     if (living) living.set(this, ctx.canvas, this.overlay.canvas);
@@ -1260,7 +1396,7 @@ class SkyFrame {
     const shine = SunRays.build(canvas, this, sun, fx, disc);
     this.drawBodies(ctx, place, { sun, glow, shine }, fx, living);
     const stars = SkyBodies.stars(this.projection, place, sun.alt, fx, this.sky);
-    this.back = 1 - this.back;
+    this.back = (this.back + 1) % this.buffers.length;
     return { canvas, stars, sun, glow, blend, shine };
   }
 }
@@ -1866,7 +2002,9 @@ const number = (name, fallback) => {
 // The overlay: stars and weather over the moving picture, or the still picture without WebGL.
 const canvas = document.getElementById('sky');
 const ctx = canvas.getContext('2d');
-// The sun's shine, screened over the layers below by CSS.
+// The sun's shine, screened over the layers below by CSS. It is soft (a small ray map and a halo), so it draws
+// at a quarter of the size and CSS stretches it.
+const SHINE_SCALE = 0.25;
 const shineCanvas = document.getElementById('shine');
 const shineCtx = shineCanvas.getContext('2d');
 // The old pack's last frame while the new pack fades in.
@@ -1901,7 +2039,8 @@ const api = new URL('../', location.href);
 const url = (path, extra = '') => `${new URL(path, api)}?token=${encodeURIComponent(TOKEN)}${extra}`;
 const weatherLayer = new WeatherLayer();
 // The moving picture (WebGL); without it the page shows the minute's still.
-const living = Living.create();
+// scale=<0.25..1> draws the sky's flow at that share of the resolution; scale=auto picks it for a slow GPU.
+const living = Living.create(query.get('scale') || 1);
 if (living) document.body.prepend(living.canvas);
 const state = {
   revs: {}, order: [], wantedId: '', pack: null, frame: null, shown: null, fade: null,
@@ -2006,32 +2145,32 @@ async function target(width, height) {
   if (wantedId && (!pack || pack.id !== wantedId || pack.rev !== rev)) next = await loadPack(wantedId, rev);
   if (!next) return null;
   if (frame && frame.pack === next && frame.width === width && frame.height === height) return frame;
-  return new SkyFrame(next, width, height, FACING);
+  return new SkyFrame(next, width, height, FACING, living ? 1 : 2);
 }
 
 // The composed frame goes on screen; a new pack crossfades from a still of the old one.
 function show(frame, result) {
   const { width, height } = frame;
-  if (state.shown && state.pack !== frame.pack && canvas.width === width && canvas.height === height) {
+  const old = state.frame;
+  if (state.shown && state.pack !== frame.pack && old.width === width && old.height === height) {
     fadeCanvas.width = width;
     fadeCanvas.height = height;
-    const old = fadeCanvas.getContext('2d');
+    const last = fadeCanvas.getContext('2d');
     // The WebGL picture is readable only in the task that draws it.
-    if (living && living.ready) old.drawImage(living.render(state.frame, state.drawn.t, weatherLayer.fx.windDx), 0, 0);
-    old.drawImage(canvas, 0, 0);
+    if (living && living.ready) last.drawImage(living.render(old, state.drawn.t, weatherLayer.fx.windDx), 0, 0);
+    if (!canvas.hidden) last.drawImage(canvas, 0, 0);
     if (!shineCanvas.hidden) {
-      old.globalCompositeOperation = 'screen';
-      old.drawImage(shineCanvas, 0, 0);
+      last.globalCompositeOperation = 'screen';
+      last.drawImage(shineCanvas, 0, 0, width, height);
     }
     fadeCanvas.style.opacity = 1;
     fadeCanvas.hidden = false;
     state.fade = { start: performance.now() };
   }
-  for (const c of [canvas, shineCanvas]) {
-    if (c.width !== width || c.height !== height) {
-      c.width = width;
-      c.height = height;
-    }
+  const small = [Math.ceil(width * SHINE_SCALE), Math.ceil(height * SHINE_SCALE)];
+  if (shineCanvas.width !== small[0] || shineCanvas.height !== small[1]) {
+    [shineCanvas.width, shineCanvas.height] = small;
+    shineCtx.setTransform(SHINE_SCALE, 0, 0, SHINE_SCALE, 0, 0);
   }
   state.pack = frame.pack;
   state.frame = frame;
@@ -2071,6 +2210,8 @@ function drawFade(now) {
   if (t >= 1) {
     state.fade = null;
     fadeCanvas.hidden = true;
+    // A full-size canvas costs a small GPU much of its memory: keep none while no fade runs.
+    fadeCanvas.width = fadeCanvas.height = 1;
     return;
   }
   fadeCanvas.style.opacity = 1 - t * t * (3 - 2 * t);
@@ -2105,7 +2246,14 @@ function drawOverlay(shown, frame, now, still) {
     if (now - drawn.overlayAt < delay) return delay - (now - drawn.overlayAt);
   }
   const used = still || shown.stars.length > 0 || SkyModel.animated(weatherLayer.fx);
-  if (drawn.overlayUsed) ctx.clearRect(0, 0, canvas.width, canvas.height);
+  // Full size only while it shows something: a full-size canvas costs a small GPU much of its memory.
+  const [w, h] = used ? [frame.width, frame.height] : [1, 1];
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  } else if (drawn.overlayUsed) {
+    ctx.clearRect(0, 0, w, h);
+  }
   if (still) ctx.drawImage(shown.canvas, 0, 0);
   if (used) {
     SkyBodies.twinkle(ctx, shown.stars, now);
@@ -2132,7 +2280,7 @@ function drawShine(shown, frame, now) {
     if (cover) SunRays.occlude(shine, cover);
   }
   if (drawn.shine === shown && now - drawn.shineAt < SunRays.FRAME_MS) return SunRays.FRAME_MS - (now - drawn.shineAt);
-  shineCtx.clearRect(0, 0, shineCanvas.width, shineCanvas.height);
+  shineCtx.clearRect(0, 0, frame.width, frame.height);
   SunRays.draw(shineCtx, shine, now);
   drawn.shine = shown;
   drawn.shineAt = now;
