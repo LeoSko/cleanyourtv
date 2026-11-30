@@ -17,6 +17,14 @@ export function path(t) {
   return [Math.sin(2 * Math.PI * t / PATH.tx), Math.sin(2 * Math.PI * t / PATH.ty + PATH.phase)];
 }
 
+// How far, in pixels of a picture width wide, the picture moves between the motion's clock t0 and t1 (seconds):
+// the camera's shift of the nearest land, or the flow's shift at the top of the sky.
+export function shift(t0, t1, width) {
+  const [x0, y0] = path(t0), [x1, y1] = path(t1);
+  const camera = Math.max(PATH.ax * Math.abs(x1 - x0), PATH.ay * Math.abs(y1 - y0));
+  return width * Math.max(camera, FLOW.speed * Math.abs(t1 - t0));
+}
+
 const VERTEX = `
 attribute vec2 corner;
 varying vec2 uv;
@@ -201,6 +209,7 @@ export class Living {
     });
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     this.pack = null;
+    this.flow = null;
     this.ready = false;
     this.clock = 0;
     this.last = 0;
@@ -224,7 +233,10 @@ export class Living {
     this.upload('moving', new ImageData(1, 1));
     const pack = frame.pack;
     pack.picture('day').then((day) => {
-      if (this.pack === pack) this.upload('moving', flowMask(sky, day));
+      if (this.pack !== pack) return;
+      // The flow mask in use: a new one is a reason to draw again.
+      this.flow = flowMask(sky, day);
+      this.upload('moving', this.flow);
     }).catch((e) => console.warn('flow mask', e));
     const grown = document.createElement('canvas');
     grown.width = depth.naturalWidth;
@@ -248,11 +260,16 @@ export class Living {
     this.ready = true;
   }
 
-  // Draws the frame at now (milliseconds) into this.canvas; windDx gives the flow's direction.
-  render(frame, now, windDx) {
+  // The motion's clock in seconds at now (milliseconds).
+  advance(now) {
     if (this.last) this.clock += Math.max(0, Math.min(MAX_STEP_MS, now - this.last));
     this.last = now;
-    const gl = this.gl, t = this.clock / 1000, [mx, my] = path(t);
+    return this.clock / 1000;
+  }
+
+  // Draws the frame at the motion's clock t (seconds) into this.canvas; windDx gives the flow's direction.
+  render(frame, t, windDx) {
+    const gl = this.gl, [mx, my] = path(t);
     const cut = frame.cut;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.uniform4f(this.at.cut, cut[0], cut[1], cut[2], cut[3]);

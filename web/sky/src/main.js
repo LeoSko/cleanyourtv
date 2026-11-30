@@ -2,19 +2,24 @@
 // (a port of SkyController.java and SkyRenderer.java for Lively Wallpaper).
 import * as SkyModel from './model.js';
 import * as SkyBodies from './bodies.js';
-import { layer } from './model.js';
 import { SkyFrame } from './frame.js';
 import { WeatherLayer } from './weather.js';
 import * as SunRays from './rays.js';
-import { Living } from './living.js';
+import { Living, FLOW, MAX_STEP_MS, shift } from './living.js';
 
 const query = new URLSearchParams(location.search);
 const number = (name, fallback) => {
   const v = parseFloat(query.get(name));
   return Number.isFinite(v) ? v : fallback;
 };
+// The overlay: stars and weather over the moving picture, or the still picture without WebGL.
 const canvas = document.getElementById('sky');
-const ctx = canvas.getContext('2d', { alpha: false });
+const ctx = canvas.getContext('2d');
+// The sun's shine, screened over the layers below by CSS.
+const shineCanvas = document.getElementById('shine');
+const shineCtx = shineCanvas.getContext('2d');
+// The old pack's last frame while the new pack fades in.
+const fadeCanvas = document.getElementById('fade');
 const TOKEN = query.get('token') || '';
 const FACING = number('facing', 180);
 const AT = { lat: number('lat', 34.703), lon: number('lon', 33.0502) };
@@ -24,6 +29,8 @@ const FIXED_CLOUDS = Math.trunc(number('clouds', -1));
 // shine=0 leaves out the sun's shine: a still with and one without it show what it adds.
 const SHINE = query.get('shine') !== '0';
 const FIXED_PACK = query.get('pack') || '';
+// motion=<seconds> holds every moving part at that moment: two stills of one page are the same picture.
+const FIXED_MOTION = query.has('motion') ? number('motion', 0) * 1000 : -1;
 // Open-Meteo's forecast endpoint, set on the canvas like the launcher's weather_api.
 const WEATHER_API = canvas.dataset.weatherApi;
 const FIELDS = 'temperature_2m,weather_code,is_day,cloud_cover_low,cloud_cover_mid,cloud_cover_high,precipitation,'
@@ -33,7 +40,7 @@ const WEATHER_MS = 10 * MINUTE;
 const INDEX_MS = 5 * MINUTE;
 const CURRENT_MS = 30000;
 const FADE_MS = 1500;
-// The moving picture's frame time: 15 frames a second (docs/live-sky.md, Frame rate).
+// The moving picture's shortest frame time: 15 frames a second (docs/live-sky.md, Frame rate).
 const MOTION_MS = 66;
 // The reading an override edits when no real one came in yet.
 const MILD = { code: 0, cloudCover: 0, precipitation: 0, snowfall: 0, windKmh: 0, windFrom: 0, visibility: 50000 };
@@ -44,9 +51,12 @@ const url = (path, extra = '') => `${new URL(path, api)}?token=${encodeURICompon
 const weatherLayer = new WeatherLayer();
 // The moving picture (WebGL); without it the page shows the minute's still.
 const living = Living.create();
+if (living) document.body.prepend(living.canvas);
 const state = {
   revs: {}, order: [], wantedId: '', pack: null, frame: null, shown: null, fade: null,
   weather: null, weatherAt: 0, indexAt: 0, currentAt: 0, raysAt: 0,
+  // What each layer last drew: the composition it drew from and when (the motion's clock for the picture).
+  drawn: { picture: null, flow: null, t: 0, overlay: null, overlayAt: 0, overlayUsed: false, overlayStill: false, shine: null, shineAt: 0 },
   timer: 0, framePending: false, composing: false, again: false,
 };
 
@@ -152,13 +162,25 @@ async function target(width, height) {
 function show(frame, result) {
   const { width, height } = frame;
   if (state.shown && state.pack !== frame.pack && canvas.width === width && canvas.height === height) {
-    const old = layer(width, height);
-    old.ctx.drawImage(canvas, 0, 0);
-    state.fade = { canvas: old.canvas, start: performance.now() };
+    fadeCanvas.width = width;
+    fadeCanvas.height = height;
+    const old = fadeCanvas.getContext('2d');
+    // The WebGL picture is readable only in the task that draws it.
+    if (living && living.ready) old.drawImage(living.render(state.frame, state.drawn.t, weatherLayer.fx.windDx), 0, 0);
+    old.drawImage(canvas, 0, 0);
+    if (!shineCanvas.hidden) {
+      old.globalCompositeOperation = 'screen';
+      old.drawImage(shineCanvas, 0, 0);
+    }
+    fadeCanvas.style.opacity = 1;
+    fadeCanvas.hidden = false;
+    state.fade = { start: performance.now() };
   }
-  if (canvas.width !== width || canvas.height !== height) {
-    canvas.width = width;
-    canvas.height = height;
+  for (const c of [canvas, shineCanvas]) {
+    if (c.width !== width || c.height !== height) {
+      c.width = width;
+      c.height = height;
+    }
   }
   state.pack = frame.pack;
   state.frame = frame;
@@ -197,37 +219,88 @@ function drawFade(now) {
   const t = (now - state.fade.start) / FADE_MS;
   if (t >= 1) {
     state.fade = null;
+    fadeCanvas.hidden = true;
     return;
   }
-  ctx.globalAlpha = 1 - t * t * (3 - 2 * t);
-  ctx.drawImage(state.fade.canvas, 0, 0, canvas.width, canvas.height);
-  ctx.globalAlpha = 1;
+  fadeCanvas.style.opacity = 1 - t * t * (3 - 2 * t);
+}
+
+// The moving picture, when it moved a pixel since its last frame or the minute's composition changed;
+// milliseconds until it moves the next pixel, 0 without WebGL.
+function drawPicture(shown, frame, now) {
+  if (!living || !living.ready) {
+    if (living) living.canvas.hidden = true;
+    return 0;
+  }
+  living.canvas.hidden = false;
+  const drawn = state.drawn;
+  const t = FIXED_MOTION >= 0 ? FIXED_MOTION / 1000 : living.advance(now);
+  if (drawn.picture !== shown || drawn.flow !== living.flow || shift(drawn.t, t, frame.width) >= 1) {
+    living.render(frame, t, weatherLayer.fx.windDx);
+    drawn.picture = shown;
+    drawn.flow = living.flow;
+    drawn.t = t;
+  }
+  return Math.min(MAX_STEP_MS, Math.max(MOTION_MS, 1000 / (frame.width * FLOW.speed)));
+}
+
+// Stars and weather over the picture (the still picture itself without WebGL), at the weather's own rate;
+// milliseconds until the next frame, 0 when nothing moves.
+function drawOverlay(shown, frame, now, still) {
+  const drawn = state.drawn;
+  const delay = weatherLayer.frameDelay(shown.stars.length > 0);
+  if (drawn.overlay === shown && drawn.overlayStill === still) {
+    if (delay === 0) return 0;
+    if (now - drawn.overlayAt < delay) return delay - (now - drawn.overlayAt);
+  }
+  const used = still || shown.stars.length > 0 || SkyModel.animated(weatherLayer.fx);
+  if (drawn.overlayUsed) ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (still) ctx.drawImage(shown.canvas, 0, 0);
+  if (used) {
+    SkyBodies.twinkle(ctx, shown.stars, now);
+    weatherLayer.draw(ctx, frame, now);
+  }
+  canvas.hidden = !used;
+  drawn.overlay = shown;
+  drawn.overlayAt = now;
+  drawn.overlayUsed = used;
+  drawn.overlayStill = still;
+  return delay;
+}
+
+// The sun's shine, breathing; milliseconds until its next frame, 0 without shine.
+function drawShine(shown, frame, now) {
+  const shine = SHINE && shown.shine;
+  shineCanvas.hidden = !shine;
+  if (!shine) return 0;
+  const drawn = state.drawn;
+  // The rays follow the drifting clouds once a second, and a new composition's rays at once.
+  if (drawn.shine !== shown || now - state.raysAt >= 1000) {
+    state.raysAt = now;
+    const cover = weatherLayer.cover(frame, SunRays.GRID.W, SunRays.GRID.H);
+    if (cover) SunRays.occlude(shine, cover);
+  }
+  if (drawn.shine === shown && now - drawn.shineAt < SunRays.FRAME_MS) return SunRays.FRAME_MS - (now - drawn.shineAt);
+  shineCtx.clearRect(0, 0, shineCanvas.width, shineCanvas.height);
+  SunRays.draw(shineCtx, shine, now);
+  drawn.shine = shown;
+  drawn.shineAt = now;
+  return SunRays.FRAME_MS;
 }
 
 function draw() {
   state.framePending = false;
   const { shown, frame } = state;
   if (!shown) return;
-  const now = performance.now();
-  const moving = living && living.ready;
-  ctx.drawImage(moving ? living.render(frame, now, weatherLayer.fx.windDx) : shown.canvas, 0, 0);
-  SkyBodies.twinkle(ctx, shown.stars, now);
-  weatherLayer.draw(ctx, frame, now);
-  const shine = SHINE && shown.shine;
-  if (shine) {
-    // The rays follow the drifting clouds once a second.
-    if (now - state.raysAt >= 1000) {
-      state.raysAt = now;
-      const cover = weatherLayer.cover(frame, SunRays.GRID.W, SunRays.GRID.H);
-      if (cover) SunRays.occlude(shine, cover);
-    }
-    SunRays.draw(ctx, shine, now);
+  const now = FIXED_MOTION >= 0 ? FIXED_MOTION : performance.now();
+  const picture = drawPicture(shown, frame, now);
+  const delays = [picture, drawOverlay(shown, frame, now, picture === 0), drawShine(shown, frame, now)];
+  if (state.fade) {
+    drawFade(now);
+    delays.push(16);
   }
-  if (state.fade) drawFade(now);
-  let delay = state.fade ? 16 : weatherLayer.frameDelay(shown.stars.length > 0);
-  if (moving) delay = delay === 0 ? MOTION_MS : Math.min(delay, MOTION_MS);
-  if (shine) delay = delay === 0 ? SunRays.FRAME_MS : Math.min(delay, SunRays.FRAME_MS);
-  if (delay > 0) state.timer = setTimeout(wake, delay);
+  const due = delays.filter((d) => d > 0);
+  if (due.length) state.timer = setTimeout(wake, Math.min(...due));
 }
 
 // Draws on the next display frame, whatever was scheduled.
