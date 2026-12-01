@@ -31,17 +31,16 @@ public final class SkyRenderer {
         final int height;
         final long millis;
         final OpenMeteo.Current weather;
-        final double lat;
-        final double lon;
+        /** Latitude and longitude; never changed after the request is made. */
+        final double[] place;
 
-        Request(SkyPack pack, int width, int height, long millis, OpenMeteo.Current weather, double lat, double lon) {
+        Request(SkyPack pack, int width, int height, long millis, OpenMeteo.Current weather, double[] place) {
             this.pack = pack;
             this.width = width;
             this.height = height;
             this.millis = millis;
             this.weather = weather;
-            this.lat = lat;
-            this.lon = lon;
+            this.place = place;
         }
     }
 
@@ -82,12 +81,12 @@ public final class SkyRenderer {
     }
 
     /**
-     * Composes {@code pack} at {@code millis} for the sky over {@code lat}, {@code lon}; while one composition runs,
-     * only the newest request waits.
+     * Composes {@code pack} at {@code millis} for the sky over {@code place} (latitude, longitude); while one
+     * composition runs, only the newest request waits.
      */
-    void show(SkyPack pack, int width, int height, long millis, OpenMeteo.Current current, double lat, double lon) {
+    void show(SkyPack pack, int width, int height, long millis, OpenMeteo.Current current, double[] place) {
         if (width <= 0 || height <= 0) return;
-        Request request = new Request(pack, width, height, millis, current, lat, lon);
+        Request request = new Request(pack, width, height, millis, current, place);
         if (busy) {
             pending = request;
             return;
@@ -106,7 +105,7 @@ public final class SkyRenderer {
         SkyModel.Effects fx = r.weather == null ? SkyModel.CALM : SkyModel.effects(r.weather, facing);
         SkyBodies.Stars list = new SkyBodies.Stars(catalog.size());
         SkyFrame frame = working;
-        int index = frame == null ? -1 : frame.compose(r.millis, r.lat, r.lon, fx, list);
+        int index = frame == null ? -1 : frame.compose(r.millis, r.place[0], r.place[1], fx, list);
         // One line a minute: what the frame shows can be checked over logcat against the clock.
         if (index >= 0) {
             Log.i(TAG, String.format(java.util.Locale.ROOT, "frame %s rev %d at %d: sun %.1f/%.0f, %s, glow %.2f, clouds %.2f",
@@ -137,7 +136,7 @@ public final class SkyRenderer {
         if (pending != null) {
             Request next = pending;
             pending = null;
-            show(next.pack, next.width, next.height, next.millis, next.weather, next.lat, next.lon);
+            show(next.pack, next.width, next.height, next.millis, next.weather, next.place);
         }
     }
 

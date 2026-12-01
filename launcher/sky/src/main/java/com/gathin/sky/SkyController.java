@@ -59,10 +59,9 @@ public final class SkyController {
     private final SkyRenderer renderer;
     private final File root;
     private final String api;
-    /** The place of the sky and the weather: "latitude,longitude" and its two numbers. */
+    /** The place of the sky and the weather: "latitude,longitude" and its two numbers (a new array on each move). */
     private String location;
-    private double lat;
-    private double lon;
+    private double[] at;
     private BooleanSupplier downloads = () -> true;
     private final String bridge;
     private final String token;
@@ -96,8 +95,7 @@ public final class SkyController {
         this.bridge = bridge;
         this.token = token;
         this.listener = listener;
-        lat = at[0];
-        lon = at[1];
+        this.at = at;
         renderer = new SkyRenderer(stars, moon, facing, this::frameReady);
         String last = lastShared(root);
         if (!last.isEmpty()) {
@@ -174,9 +172,8 @@ public final class SkyController {
      * moon, stars and weather are for the new place.
      */
     public void place(double latitude, double longitude) {
-        if (!far(lat, lon, latitude, longitude)) return;
-        lat = latitude;
-        lon = longitude;
+        if (!far(at[0], at[1], latitude, longitude)) return;
+        at = new double[] {latitude, longitude};
         location = latitude + "," + longitude;
         weatherAt = 0;
         Log.i(TAG, "place: " + location);
@@ -267,7 +264,7 @@ public final class SkyController {
     private void compose() {
         if (pack == null) return;
         long millis = fixedTime > 0 ? fixedTime : System.currentTimeMillis();
-        renderer.show(pack, width, height, millis, shownWeather(), lat, lon);
+        renderer.show(pack, width, height, millis, shownWeather(), at);
     }
 
     private OpenMeteo.Current shownWeather() {
