@@ -75,19 +75,25 @@ def test_a_dawn_or_dusk_edit_that_paints_a_sun_gives_the_graded_photo(tmp_path, 
     assert np.abs(night - day).mean() < 12, "a night edit is not asked about the sun"
 
 
+
 def test_megaptera_edits_with_another_scene_are_rejected(monkeypatch):
-    """Megaptera's dawn edit (a whale body, two suns) passed ECC at 0.48 and its night edit (houses on a
-    shore) scored 0.37: both seeds give no edit, and only the edit over MIN_ECC asks the vision model."""
+    """Megaptera's dawn (0.482), dusk (0.454) and night (0.365) edits showed another scene; the vision model
+    passed the dusk. Under MIN_ECC no seed gives an edit and none asks the vision model; over it the vision
+    model's 'different' still rejects each seed."""
     day = np.zeros((54, 96, 3), np.uint8)
-    asked = []
-    monkeypatch.setattr(
-        edits, "same_scene", lambda _day, _variant: asked.append(1) and False
-    )
-    monkeypatch.setattr(edits, "shows_sun", lambda _variant: True)
-    for score, questions in ((0.48, edits.TRIES), (0.37, 0)):
-        asked.clear()
+    for score, same, questions in (
+        (0.482, True, 0),
+        (0.454, True, 0),
+        (0.365, True, 0),
+        (0.6, False, edits.TRIES),
+    ):
+        asked = []
+        monkeypatch.setattr(
+            edits, "same_scene", lambda _day, _variant: asked.append(1) or same
+        )
+        monkeypatch.setattr(edits, "shows_sun", lambda _variant: False)
         monkeypatch.setattr(edits.layers, "align", lambda edited, _day: (edited, score))
         server = Editor(Image.fromarray(day))
-        assert edits.best_edit(server, "", "", 1, day, sunless=True) is None
+        assert edits.best_edit(server, "", "", 1, day) is None
         assert server.edits == edits.TRIES
         assert len(asked) == questions
