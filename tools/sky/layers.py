@@ -5,6 +5,7 @@ the check that a widened picture's new sides continue it."""
 import cv2
 import numpy as np
 import torch
+from numpy.lib.stride_tricks import sliding_window_view
 from PIL import Image, ImageOps
 from transformers import pipeline
 
@@ -42,6 +43,23 @@ def sky_mask(day: Image.Image) -> np.ndarray:
         return np.zeros(mask_size(day)[::-1], np.uint8)
     mask = np.asarray(sky, np.uint8)
     return cv2.GaussianBlur(mask, (0, 0), 1.5)
+
+
+def open_sky(sky: np.ndarray) -> np.ndarray:
+    """The sky mask with only the sky above the first land in each column: the segmenter has no snow, and
+    reads a snow field and white fur under the land as sky (FLEET-597)."""
+    # Specks of land in the sky would cut single columns: open the land, and smooth the cut along the row.
+    land = (
+        cv2.morphologyEx(
+            (sky <= 127).astype(np.uint8), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8)
+        )
+        > 0
+    )
+    first = np.where(land.any(axis=0), land.argmax(axis=0), sky.shape[0])
+    first = np.median(sliding_window_view(np.pad(first, 7, mode="edge"), 15), axis=1)
+    return np.where(np.arange(sky.shape[0])[:, None] < first[None, :], sky, 0).astype(
+        np.uint8
+    )
 
 
 def depth_map(day: Image.Image, sky: np.ndarray) -> np.ndarray:

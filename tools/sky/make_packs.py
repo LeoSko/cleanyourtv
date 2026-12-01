@@ -63,6 +63,9 @@ GPU_WAIT_S = 30 * 60
 # screens show the day's picture within minutes even when ollama or a batch holds the GPU for hours (FLEET-487).
 QUICK = WORK / ".quick"
 VARIANTS = ("day", *comfy.PROMPTS)
+# Snow scenes: the sky segmenter has no snow class, so only the sky above the land counts (layers.open_sky).
+# Sky seen under land (through leaves, a window or an arch) is real elsewhere, so the cut is per picture.
+SNOW = {"EmperorAntarctica"}
 
 
 def gpu_yield() -> bool:
@@ -196,6 +199,8 @@ def finish(
     graded: every variant is the photo in the light of its time, as on a still pack, with no AI edit."""
     day = np.asarray(day_image)
     sky = layers.sky_mask(day_image)
+    if (pack.parent.name if pack.name == "wide" else pack.name) in SNOW:
+        sky = layers.open_sky(sky)
     old = pack / "scene.json"
     prev = json.loads(old.read_text()) if old.is_file() else {}
     # The first run decides still once per pack: near MIN_SKY the mask of one run (GPU) read under it and
