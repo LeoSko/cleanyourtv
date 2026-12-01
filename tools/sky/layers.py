@@ -19,6 +19,16 @@ DEPTH = "depth-anything/Depth-Anything-V2-Small-hf"
 MIN_COLOUR = 0.85
 MIN_DETAIL = 0.4
 MAX_MIRROR = 0.85
+# Bodies on a flat field (layers.flat_bodies, FLEET-597): the depth model gives a body's thin head and its rim
+# less depth than its middle, and the parallax bends it. Slopes are in depth ranges per picture height.
+# A body is bounded by a slope over BODY_EDGE, stands BODY_LIFT nearer than the ground of its row, and is no
+# ground ramp (nearer downwards by BODY_RAMP or more). Over BODY_SPREAD of depth it is a slope, not a body:
+# the wide band (make_packs.band_wide) cuts the front bird's feet off, and its depth runs 0.26 down its body.
+BODY_EDGE = 2.0
+BODY_RAMP = 1.5
+BODY_LIFT = 0.03
+BODY_SPREAD = 0.3
+BODY_MIN_PX = 30
 
 
 # The quick pack of a new picture runs with no GPU lease (make_packs.quick_pack): its models stay on the CPU.
@@ -60,6 +70,42 @@ def open_sky(sky: np.ndarray) -> np.ndarray:
     return np.where(np.arange(sky.shape[0])[:, None] < first[None, :], sky, 0).astype(
         np.uint8
     )
+
+
+def flat_bodies(depth: np.ndarray, sky: np.ndarray) -> np.ndarray:
+    """The depth map with one depth, its median, for each body that stands on the ground: the parallax then
+    moves a body as one piece. The ground of a row is the far end of its land: a body standing on the ground
+    is nearer than the ground behind it. Only for bodies on a flat field: elsewhere it cuts a smooth slope (a
+    fern, a cliff) into facets."""
+    land = sky <= 127
+    rel = depth / np.float32(255)
+    ground = np.percentile(np.where(land, rel, np.inf), 10, axis=1, method="lower")
+    ground = np.minimum.accumulate(ground[::-1])[::-1]
+    height = rel.shape[0]
+    # The 8-bit steps of a slow ramp read as a slope of 0 or 2 levels a row: smooth them first.
+    smooth = cv2.GaussianBlur(rel, (0, 0), 1.5)
+    gy = cv2.Sobel(smooth, cv2.CV_32F, 0, 1) / 8 * height
+    gx = cv2.Sobel(smooth, cv2.CV_32F, 1, 0) / 8 * height
+    body = (
+        land
+        & (rel > ground[:, None] + BODY_LIFT)
+        & (cv2.magnitude(gx, gy) < BODY_EDGE)
+        & (gy < BODY_RAMP)
+    )
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(
+        body.astype(np.uint8), connectivity=4
+    )
+    flat = depth.copy()
+    for i in range(1, count):
+        x, y, w, h, area = stats[i]
+        if area < BODY_MIN_PX:
+            continue
+        box = flat[y : y + h, x : x + w]
+        part = labels[y : y + h, x : x + w] == i
+        lo, hi = np.percentile(box[part], [5, 95])
+        if hi - lo < BODY_SPREAD * 255:
+            box[part] = np.median(box[part])
+    return flat
 
 
 def depth_map(day: Image.Image, sky: np.ndarray) -> np.ndarray:
