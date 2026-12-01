@@ -35,11 +35,14 @@ New-Item -ItemType Directory -Force -Path $dir | Out-Null
 # page runs, but the desktop stays black or shows the Windows picture (FLEET-332, FLEET-379). So no pause
 # rule is on: AppFullscreenPause 1 keeps the sky running behind maximized windows, RemoteDesktopPause 1
 # under Remote Desktop; DisplayPauseSettings 0 is per display, for a Lively that pauses after all.
+# CefDiskCache true gives each player one fixed WebView2 profile (WebView2\Lively.Player.WebView2\Span), so the
+# pack's pictures stay in its HTTP cache; without it every new player starts with an empty profile in TEMP and
+# downloads the pack again (FLEET-612).
 $settings = Join-Path $env:LOCALAPPDATA 'Lively Wallpaper\Settings.json'
 $rules = @{ AppFullscreenPause = 1; RemoteDesktopPause = 1; DisplayPauseSettings = 0 }
 if (Test-Path $settings) {
     $text = Get-Content -Raw $settings
-    $fixed = $text
+    $fixed = $text -replace '"CefDiskCache": false', '"CefDiskCache": true'
     foreach ($rule in $rules.Keys) { $fixed = $fixed -replace "`"$rule`": \d+", "`"$rule`": $($rules[$rule])" }
     if ($fixed -ne $text) {
         Get-Process Lively -ErrorAction SilentlyContinue | Stop-Process -Force

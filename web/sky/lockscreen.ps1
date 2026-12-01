@@ -15,9 +15,10 @@ $out = if ((Test-Path $a) -and (-not (Test-Path $b) -or (Get-Item $a).LastWriteT
 # the Lively folder (home PC), so it writes to TEMP.
 $still = Join-Path $env:TEMP 'live-sky-lock.png'
 $profileDir = Join-Path $env:TEMP 'live-sky-lock'
-# The HTTP cache lives outside the fresh profile: the 4K picture (2-3 MB, cached for a year at its rev) then
-# downloads once per pack, not on every try of every quarter hour (FLEET-612: ~1 GB a day per PC).
-$cacheDir = Join-Path $env:TEMP 'live-sky-lock-cache'
+# The HTTP cache lives outside the fresh profile and outside TEMP, which disk cleanup empties: the 4K picture
+# (2-3 MB, cached for a year at its rev) then downloads once per pack, not on every try of every quarter hour
+# (FLEET-612: ~1 GB a day per PC).
+$cacheDir = Join-Path $env:LOCALAPPDATA 'LiveSky\lock-cache'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $desk = [System.Windows.Forms.SystemInformation]::VirtualScreen
 $primary = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds

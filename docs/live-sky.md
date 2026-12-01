@@ -135,6 +135,11 @@ serves it at `/api/tv/device/sky/web/index.html?token=T&facing=270`, so every ro
   seconds; without it, the first id of the index's `order`, else the first pack. A new id crossfades in.
 - The desktop takes no clicks: a double click once sent Next and moved every screen, the work PC too, back to
   an older picture (FLEET-407). Next is on the dashboard and the projector.
+- Each PC downloads a pack's files once (FLEET-612). The server marks a pack file asked at its `rev` immutable
+  for a year, and every player keeps one profile: `install-lively.ps1` sets Lively's `CefDiskCache`, so the
+  HTTP cache sits in `%LOCALAPPDATA%\Lively Wallpaper\WebView2\Lively.Player.WebView2\Span`, and the lock
+  still (`lockscreen.ps1`) keeps Edge's cache in `%LOCALAPPDATA%\LiveSky\lock-cache`. A new player, a reboot
+  or a lock still then costs the page's 304 and the small JSON reads only.
 - The index every 5 minutes, the weather every 10, a new frame every minute. The `_4k` pictures load when
   the screen is wider than 2000 device pixels.
 
