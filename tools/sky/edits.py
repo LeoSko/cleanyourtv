@@ -12,8 +12,10 @@ import layers
 from vision import same_scene, shows_sun
 
 EDIT_MEGAPIXELS = 8.0
-# An edit that re-frames the scene ghosts in the blend; the night's own ECC sits near 0.55-0.6.
-MIN_ECC = 0.45
+# An edit that re-frames the scene ghosts in the blend; the night's own ECC sits near 0.55-0.6. Under 0.5
+# the vision model passed only Megaptera's dusk at 0.454, another pose of the whale with a painted sun, and
+# 5 of 6 edits there were another scene; its dawn at 0.482 showed a whale body and two suns (FLEET-413).
+MIN_ECC = 0.5
 TRIES = 3
 # Variants whose edit paints a sun near the horizon: the launcher draws the real one (FLEET-354).
 SUNLESS = ("dawn", "dusk")
