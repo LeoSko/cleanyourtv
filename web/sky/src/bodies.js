@@ -89,7 +89,11 @@ const moonMap = (() => {
 // lit by the sun at the moon's phase angle (Lommel-Seeliger, the law for the dusty lunar soil), and its
 // albedo is the map at that point. The terminator is soft and in the right place for any phase; on a thin
 // crescent at night the earthshine shows the rest of the disc faintly.
-const FAINT = 0.5; // below this share of full moonlight a pixel fades out in opacity, not in colour
+// Moonlight adds to the sky's light: each pixel is the moon's colour at an opacity that grows with its light,
+// so no part of the disc is darker than the sky behind it, and the unlit part is the sky itself (FLEET-412).
+// The opacity is the albedo times the sunlight gamma-encoded (1 / 2.2), as the eye sees it: a linear ramp hid
+// the dimmer lit part near the terminator, and a gibbous moon looked like a half moon.
+const MOON_RGB = [244, 241, 230];
 function moonDisc(r, lit, limbAngle, northAngle, earthshine) {
   const size = Math.ceil(2 * r) + 2, c = size / 2;
   const { canvas, ctx } = layer(size, size);
@@ -116,16 +120,10 @@ function moonDisc(r, lit, limbAngle, northAngle, earthshine) {
         const v = Math.min(moonMap.size - 1, Math.floor((0.5 - lat / Math.PI) * moonMap.size));
         albedo = moonMap.albedo[v * moonMap.size + u];
       }
-      const value = albedo * Math.max(light, earthshine);
+      const glow = albedo * Math.max(Math.pow(light, 1 / 2.2), earthshine);
       const i = (py * size + px) * 4;
-      // A faint part is a light colour at low opacity, not a dark colour: the earthshine of a thin crescent
-      // must glow over the night sky, and a dark pixel drew a disc darker than the sky (FLEET-412).
-      const shade = Math.max(value, FAINT);
-      image.data[i] = 244 * shade;
-      image.data[i + 1] = 241 * shade;
-      image.data[i + 2] = 230 * shade;
-      // Unlit and earthshine-free, the disc lets the sky show through, as the dark moon does.
-      image.data[i + 3] = 255 * cover * Math.min(1, value / FAINT);
+      image.data.set(MOON_RGB, i);
+      image.data[i + 3] = 255 * cover * glow;
     }
   }
   ctx.putImageData(image, 0, 0);
