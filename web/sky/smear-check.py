@@ -7,6 +7,10 @@ page before FLEET-600 (refine at every hit: the rim smeared over the background)
 at an edge: the comb). Fails unless the served page has no more comb than before FLEET-600 and at most 85 % of
 the first fix's.
 
+The rim smear: a near object's dark rim that the pack's depth map puts on the far layer stays behind when the
+object moves, and the edge fill stretches it over the snow. Fails if those pixels (dark in the day picture, depth
+under 0.05) are over TORN_MAX of the picture; the pack before the depth fix had 1.45 %.
+
     tools/sky/.venv/bin/python web/sky/smear-check.py [PACK]
 """
 
@@ -31,6 +35,7 @@ PACK = ap.parse_args().pack
 AX, AY, TX, TY, PHASE = 0.008, 0.004, 47, 71, 1.3
 TIMES = (11.75, 35.25)
 W, H = 1920, 540
+TORN_MAX = 0.005
 
 PROPS = dict(
     line.split("=", 1)
@@ -141,4 +146,9 @@ for t in TIMES:
         f"{PACK} at t={t}: comb {now:.2f} served, {old:.2f} before FLEET-600, {edge:.2f} first fix"
     )
     failed |= now > old * 1.02 or now > edge * 0.85
+torn = float(((gray < 90 / 255) & (depth < 0.05)).mean())
+logging.getLogger("smear-check").info(
+    f"{PACK}: dark rim on the far layer {torn:.3%} of the picture (max {TORN_MAX:.1%})"
+)
+failed |= torn > TORN_MAX
 sys.exit(int(failed))
