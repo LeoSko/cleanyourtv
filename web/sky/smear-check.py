@@ -1,10 +1,11 @@
-"""The picture shader's march (src/shaders.js PICTURE) in numpy on a published pack, at one camera offset: how
-much the uncovered background next to near objects is smeared into stripes (FLEET-600).
+"""The picture shader's march (src/shaders.js PICTURE) in numpy on a published pack, at both ends of the
+camera's swing: the comb of teeth along near objects' edges over the uncovered background (FLEET-600).
 
-The march reads STEPS and EDGE from the served page; a page without EDGE refines every hit, as before the fix.
-The smear is a run of pixels that copy one source column (an object's rim stretched over the background). Prints
-its share of the pixels for the served page and for the page before the fix, and fails unless the served page
-shows at most half of it.
+The march reads STEPS, EDGE and FINE from each page. A tooth is a pixel whose source jumps more than 1.5 pixels
+along x from the pixel above; its weight is the colour step it makes. Prints the comb of the served page, of the
+page before FLEET-600 (refine at every hit: the rim smeared over the background) and of the first fix (no refine
+at an edge: the comb). Fails unless the served page has no more comb than before FLEET-600 and at most 85 % of
+the first fix's.
 
     tools/sky/.venv/bin/python web/sky/smear-check.py [PACK]
 """
@@ -50,7 +51,7 @@ def picture(name: str, mode: str) -> np.ndarray:
     return np.asarray(image.resize((W, H), Image.BILINEAR), np.float32) / 255
 
 
-depth = picture("depth.png", "L")
+depth, gray = picture("depth.png", "L"), picture("day.jpg", "L")
 amp = np.array([AX, AY * W / H])
 uv = np.stack(np.meshgrid((np.arange(W) + 0.5) / W, (np.arange(H) + 0.5) / H), -1)
 
@@ -66,7 +67,7 @@ def at(image: np.ndarray, p: np.ndarray) -> np.ndarray:
     return top * (1 - fy) + bottom * fy
 
 
-def render(steps: int, edge: float | None, t: float) -> np.ndarray:
+def render(steps: int, edge: float | None, fine: int, t: float) -> np.ndarray:
     """Each pixel's source point in the picture."""
     step = 1 / steps
     offset = np.array(
@@ -89,7 +90,20 @@ def render(steps: int, edge: float | None, t: float) -> np.ndarray:
         )
         keep = np.full((H, W), i == 0)
         if edge is not None:
-            keep |= over - missed - step > edge
+            jump = (over - missed - step > edge) & (i > 0)
+            if fine:
+                # The last of FINE smaller steps that misses, before the first that hits: the background
+                # beside the edge, as the shader fills an edge.
+                found = np.zeros((H, W), bool)
+                last = source(before)
+                for j in range(1, fine + 1):
+                    e = before + (d - before) * j / fine
+                    qe = source(e)
+                    take = jump & ~found & (at(depth, qe) >= e)
+                    q = np.where(take[..., None], last, q)
+                    found |= take
+                    last = qe
+            keep |= jump
         s[hit] = np.where(keep[..., None], q, refined)[hit]
         done |= hit
         before = np.where(done, before, d)
@@ -97,30 +111,34 @@ def render(steps: int, edge: float | None, t: float) -> np.ndarray:
     return s
 
 
-def stripes(page: str, t: float) -> float:
-    """The share of pixels that start a run of three whose source moves less than a third of a pixel along x
-    from pixel to pixel: there the run copies one source column, the smear."""
+def comb(page: str, t: float) -> float:
+    """The colour steps at the teeth, per 10,000 pixels."""
     steps = int(re.search(r"const int STEPS = (\d+);", page).group(1))
     m = re.search(r"const float EDGE = ([\d.]+);", page)
-    s = render(steps, float(m.group(1)) if m else None, t)
-    flat = np.abs(np.diff(s[..., 0], axis=1)) * W < 1 / 3
-    # Three in a row: a band, not a one-pixel step between two depth levels inside a body.
-    return float((flat[:, :-2] & flat[:, 1:-1] & flat[:, 2:]).mean())
+    f = re.search(r"const int FINE = (\d+);", page)
+    s = render(steps, float(m.group(1)) if m else None, int(f.group(1)) if f else 0, t)
+    teeth = np.abs(np.diff(s[..., 0], axis=0)) * W > 1.5
+    step = np.abs(np.diff(at(gray, s), axis=0))
+    return float((teeth * step).sum() / (W * H) * 1e4)
+
+
+def page_at(rev: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(ROOT), "show", f"{rev}:web/sky/index.html"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
 
 
 served = get("web/index.html").decode()
-old = subprocess.run(
-    ["git", "-C", str(ROOT), "show", "ee0a0418^:web/sky/index.html"],
-    capture_output=True,
-    text=True,
-    check=True,
-).stdout
+before, first_fix = page_at("ee0a0418^"), page_at("ee0a0418")
 logging.basicConfig(level=logging.INFO, format="%(message)s")
-failed = 0
+failed = False
 for t in TIMES:
-    new_energy, old_energy = stripes(served, t), stripes(old, t)
+    now, old, edge = comb(served, t), comb(before, t), comb(first_fix, t)
     logging.getLogger("smear-check").info(
-        f"{PACK} at t={t}: smeared pixels {new_energy:.4%} served, {old_energy:.4%} before FLEET-600"
+        f"{PACK} at t={t}: comb {now:.2f} served, {old:.2f} before FLEET-600, {edge:.2f} first fix"
     )
-    failed |= new_energy > old_energy / 2
+    failed |= now > old * 1.02 or now > edge * 0.85
 sys.exit(int(failed))

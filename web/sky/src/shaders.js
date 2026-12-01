@@ -63,8 +63,11 @@ const int STEPS = 10;
 const float STEP = 1.0 / float(STEPS);
 // A depth jump this big between the last miss and the hit (beyond the step itself) is an object's edge, not a
 // slope: the refine would pull the object's rim over the uncovered background and smear it in stripes
-// (FLEET-600).
+// (FLEET-600). There the ray passed beside the near object, so the pixel shows the background: the last of
+// FINE smaller steps that misses, next to the edge (a whole step would leave teeth of amp * STEP of the width
+// along it, a comb).
 const float EDGE = 0.15;
+const int FINE = 8;
 
 // Where the picture point at depth d shows at this pixel.
 vec2 source(float d) { return 0.5 + (uv - 0.5) * (1.0 - 2.0 * amp * d) + amp * offset * d; }
@@ -83,7 +86,20 @@ void main() {
     vec2 q = source(d);
     float over = texture2D(depth, mask(q)).r - d;
     if (over >= 0.0) {
-      s = i == 0 || over - missed - STEP > EDGE ? q : source(mix(d, before, over / (over - missed)));
+      if (i == 0 || i == first) {
+        // No miss before this hit: the steps above first were skipped, not missed.
+        s = q;
+      } else if (over - missed - STEP > EDGE) {
+        s = source(before);
+        for (int j = 1; j <= FINE; j++) {
+          float e = mix(before, d, float(j) / float(FINE));
+          vec2 p = source(e);
+          if (texture2D(depth, mask(p)).r >= e) break;
+          s = p;
+        }
+      } else {
+        s = source(mix(d, before, over / (over - missed)));
+      }
       break;
     }
     before = d;
