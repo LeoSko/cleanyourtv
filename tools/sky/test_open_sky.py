@@ -15,7 +15,9 @@ import layers
 SKY_BLUE = (190, 205, 230)
 
 
-def picture(*dark: tuple[slice, slice], white: tuple[slice, slice] | None = None) -> Image.Image:
+def picture(
+    *dark: tuple[slice, slice], white: tuple[slice, slice] | None = None
+) -> Image.Image:
     """A 60x40 picture of pale sky, black where dark says and white where white says."""
     rgb = np.empty((40, 60, 3), np.uint8)
     rgb[:] = SKY_BLUE
@@ -38,7 +40,10 @@ def test_sky_under_land_is_land(monkeypatch):
     rel[10:, :40] = 0.8  # the heads and the bellies under them are near
     depth(monkeypatch, rel)
 
-    out = layers.open_sky(sky, picture((slice(10, 20), slice(0, 40)), white=(slice(20, None), slice(0, 40))))
+    out = layers.open_sky(
+        sky,
+        picture((slice(10, 20), slice(0, 40)), white=(slice(20, None), slice(0, 40))),
+    )
 
     assert out[1:10, :40].all() and not out[20:, :40].any()
     assert out[:, 46:].all()
@@ -66,7 +71,9 @@ def test_sky_under_a_beak_stays_sky(monkeypatch):
     rel = np.where(sky == 0, 0.8, 0.11).astype(np.float32)
     depth(monkeypatch, rel)
 
-    out = layers.open_sky(sky, picture((slice(10, None), slice(10, 20)), (slice(10, 12), slice(20, 30))))
+    out = layers.open_sky(
+        sky, picture((slice(10, None), slice(10, 20)), (slice(10, 12), slice(20, 30)))
+    )
 
     assert out[14:, 22:30].all()
     assert not out[10:, 10:20].any() and not out[10:12, 20:30].any()

@@ -160,13 +160,20 @@ log.info(
     f"{PACK}: dark rim on the far layer {torn:.3%} of the picture (max {TORN_MAX:.1%})"
 )
 failed |= torn > TORN_MAX
-mask = np.asarray(Image.open(ARGS.sky or io.BytesIO(get(f"{PACK}/wide/sky.png"))).convert("L")) > 127
+mask = (
+    np.asarray(
+        Image.open(ARGS.sky or io.BytesIO(get(f"{PACK}/wide/sky.png"))).convert("L")
+    )
+    > 127
+)
 # A vertical edge: sky on one side of a pixel pair, land on the other; a straight one keeps its x for RUN rows.
 edge = mask[:, 1:] != mask[:, :-1]
 run = np.zeros(edge.shape, np.int32)
 for y in range(edge.shape[0]):
     run[y] = np.where(edge[y], (run[y - 1] if y else 0) + 1, 0)
 cuts = int((run >= RUN).sum())
-log.info(f"{PACK}: {cuts} sky mask pixels on straight vertical edges of {RUN}+ rows (max {MAX_CUTS})")
+log.info(
+    f"{PACK}: {cuts} sky mask pixels on straight vertical edges of {RUN}+ rows (max {MAX_CUTS})"
+)
 failed |= cuts > MAX_CUTS
 sys.exit(int(failed))

@@ -74,10 +74,16 @@ def open_sky(sky: np.ndarray, day: Image.Image) -> np.ndarray:
     land = (sky <= 127) | (rel > np.median(rel[sky > 127]) + SNOW_NEAR)
     # Specks of land in the sky would hold back sky: they go. An opening of the land took thin beaks too,
     # and a beak tip read as sky stayed behind when the head moved (FLEET-622).
-    count, labels, stats, _ = cv2.connectedComponentsWithStats(land.astype(np.uint8), connectivity=8)
-    land = np.isin(labels, [i for i in range(1, count) if stats[i, cv2.CC_STAT_AREA] >= SPECK_PX])
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(
+        land.astype(np.uint8), connectivity=8
+    )
+    land = np.isin(
+        labels, [i for i in range(1, count) if stats[i, cv2.CC_STAT_AREA] >= SPECK_PX]
+    )
     colour = (
-        np.asarray(day.convert("RGB").resize(sky.shape[::-1], Image.LANCZOS), np.float32)
+        np.asarray(
+            day.convert("RGB").resize(sky.shape[::-1], Image.LANCZOS), np.float32
+        )
         / 255
     )
     land &= ~sky_coloured_rim(land, colour, connected(~land))
@@ -90,16 +96,24 @@ def connected(open_: np.ndarray) -> np.ndarray:
     return open_ & np.isin(labels, np.unique(labels[0][open_[0]]))
 
 
-def sky_coloured_rim(land: np.ndarray, colour: np.ndarray, sky: np.ndarray) -> np.ndarray:
+def sky_coloured_rim(
+    land: np.ndarray, colour: np.ndarray, sky: np.ndarray
+) -> np.ndarray:
     """Land pixels within RIM_PX of the sky that have the colour of the sky near them: the depth model's edge
     runs a few pixels outside a head. Tinted as land, that ring shows as a pale ghost of the head when the
     parallax moves the head off it (FLEET-622)."""
     weight = cv2.GaussianBlur(sky.astype(np.float32), (0, 0), RIM_BLUR)
-    near = cv2.GaussianBlur(colour * sky[..., None], (0, 0), RIM_BLUR) / np.maximum(
-        weight, 1e-3
-    )[..., None]
+    near = (
+        cv2.GaussianBlur(colour * sky[..., None], (0, 0), RIM_BLUR)
+        / np.maximum(weight, 1e-3)[..., None]
+    )
     edge = cv2.distanceTransform(land.astype(np.uint8), cv2.DIST_L2, 3) <= RIM_PX
-    return land & edge & (weight > 0.05) & (np.abs(colour - near).max(axis=-1) < RIM_COLOUR)
+    return (
+        land
+        & edge
+        & (weight > 0.05)
+        & (np.abs(colour - near).max(axis=-1) < RIM_COLOUR)
+    )
 
 
 def flat_bodies(depth: np.ndarray, sky: np.ndarray) -> np.ndarray:
