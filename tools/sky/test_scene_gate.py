@@ -73,3 +73,21 @@ def test_a_dawn_or_dusk_edit_that_paints_a_sun_gives_the_graded_photo(tmp_path, 
     assert np.abs(dusk - day * make_packs.GRADE["dusk"]).mean() < 12
     night = np.asarray(Image.open(tmp_path / "night_4k.jpg"), np.float32)
     assert np.abs(night - day).mean() < 12, "a night edit is not asked about the sun"
+
+
+def test_megaptera_edits_with_another_scene_are_rejected(monkeypatch):
+    """Megaptera's dawn edit (a whale body, two suns) passed ECC at 0.48 and its night edit (houses on a
+    shore) scored 0.37: both seeds give no edit, and only the edit over MIN_ECC asks the vision model."""
+    day = np.zeros((54, 96, 3), np.uint8)
+    asked = []
+    monkeypatch.setattr(
+        edits, "same_scene", lambda _day, _variant: asked.append(1) and False
+    )
+    monkeypatch.setattr(edits, "shows_sun", lambda _variant: True)
+    for score, questions in ((0.48, edits.TRIES), (0.37, 0)):
+        asked.clear()
+        monkeypatch.setattr(edits.layers, "align", lambda edited, _day: (edited, score))
+        server = Editor(Image.fromarray(day))
+        assert edits.best_edit(server, "", "", 1, day, sunless=True) is None
+        assert server.edits == edits.TRIES
+        assert len(asked) == questions
