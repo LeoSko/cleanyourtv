@@ -372,7 +372,10 @@ def main():
     except HTTPError as e:
         # The broker leases only its own jobs: the desktop, WSL and the emulator can hold the VRAM the
         # vision model needs, and it does not load (HTTP 500, FLEET-599). Not a failed run: a wait.
-        print(f"vision model did not load (HTTP {e.code}): the pictures wait for the next run", flush=True)
+        print(
+            f"vision model did not load (HTTP {e.code}): the pictures wait for the next run",
+            flush=True,
+        )
         return
     if gpu_yield():
         return
