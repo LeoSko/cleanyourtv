@@ -32,6 +32,12 @@ function cloudTexture() {
       ctx.fill();
     }
   }
+  // The layers end mid-sky: their top and bottom rows fade out, so no straight edge shows (WeatherLayer.java).
+  const fade = ctx.createLinearGradient(0, 0, 0, 256);
+  [[0, 0], [0.25, 1], [0.75, 1], [1, 0]].forEach(([at, a]) => fade.addColorStop(at, `rgba(0,0,0,${a})`));
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.fillStyle = fade;
+  ctx.fillRect(0, 0, 512, 256);
   return canvas;
 }
 
