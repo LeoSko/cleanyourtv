@@ -15,6 +15,9 @@ $out = if ((Test-Path $a) -and (-not (Test-Path $b) -or (Get-Item $a).LastWriteT
 # the Lively folder (home PC), so it writes to TEMP.
 $still = Join-Path $env:TEMP 'live-sky-lock.png'
 $profileDir = Join-Path $env:TEMP 'live-sky-lock'
+# The HTTP cache lives outside the fresh profile: the 4K picture (2-3 MB, cached for a year at its rev) then
+# downloads once per pack, not on every try of every quarter hour (FLEET-612: ~1 GB a day per PC).
+$cacheDir = Join-Path $env:TEMP 'live-sky-lock-cache'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $desk = [System.Windows.Forms.SystemInformation]::VirtualScreen
 $primary = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -31,7 +34,8 @@ for ($try = 0; $try -lt 5; $try++) {
     Remove-Item $profileDir -Recurse -Force -ErrorAction SilentlyContinue
     $edgeArgs = @('--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1',
         "--window-size=$($desk.Width),$($desk.Height)",
-        '--virtual-time-budget=45000', "`"--user-data-dir=$profileDir`"", "`"--screenshot=$still`"", "`"$Url`"")
+        '--virtual-time-budget=45000', "`"--user-data-dir=$profileDir`"",
+        "`"--disk-cache-dir=$cacheDir`"", "`"--screenshot=$still`"", "`"$Url`"")
     $render = Start-Process $edge -ArgumentList $edgeArgs -PassThru -WindowStyle Hidden
     if (-not $render.WaitForExit(60000)) { Stop-Render }
     if ((Test-Path $still) -and (Get-Item $still).Length -ge 100KB) { break }
