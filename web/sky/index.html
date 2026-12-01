@@ -893,6 +893,10 @@ uniform bool split;
 
 const int STEPS = 10;
 const float STEP = 1.0 / float(STEPS);
+// A depth jump this big between the last miss and the hit (beyond the step itself) is an object's edge, not a
+// slope: the refine would pull the object's rim over the uncovered background and smear it in stripes
+// (FLEET-600).
+const float EDGE = 0.15;
 
 // Where the picture point at depth d shows at this pixel.
 vec2 source(float d) { return 0.5 + (uv - 0.5) * (1.0 - 2.0 * amp * d) + amp * offset * d; }
@@ -911,7 +915,7 @@ void main() {
     vec2 q = source(d);
     float over = texture2D(depth, mask(q)).r - d;
     if (over >= 0.0) {
-      s = i == 0 ? q : source(mix(d, before, over / (over - missed)));
+      s = i == 0 || over - missed - STEP > EDGE ? q : source(mix(d, before, over / (over - missed)));
       break;
     }
     before = d;
