@@ -106,7 +106,10 @@ Open-Meteo current values every 10 minutes: `weather_code`, `cloud_cover`, `prec
 ## Screens
 
 - Projector: the launcher (Java), facing 180.
-- Phone: an Android live wallpaper with the same Java renderer, portrait.
+- Phone: an Android live wallpaper with the same Java renderer, portrait. Its sky and weather follow the phone's
+  coarse location (once an hour while visible, a move of 10 km or more; the last place stays for the next start).
+  Its settings have "Download new wallpaper only via Wi-Fi", on by default: on mobile data it shows the packs it
+  holds and downloads none (FLEET-618).
 - Home PC (2 x 4K monitors) and work PC: a web page in Lively Wallpaper, which pauses it while a full-screen
   app or a game runs. Home PC facing 270, work PC facing 90.
 

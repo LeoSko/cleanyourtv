@@ -48,4 +48,12 @@ public class SkyControllerTest {
         Files.write(new File(dir, "scene.json").toPath(), "{\"rev\": 2}".getBytes(StandardCharsets.UTF_8));
         return SkyPack.load(root, id);
     }
+
+    /** FLEET-618: a move of 10 km or more gives the sky a new place; a few streets do not. */
+    @Test
+    public void onlyABigMoveChangesThePlace() {
+        assertEquals(false, SkyController.far(34.7030, 33.0502, 34.7100, 33.0600));
+        assertEquals(true, SkyController.far(34.7030, 33.0502, 34.9200, 33.6300));
+        assertEquals(true, SkyController.far(34.7030, 33.0502, 51.5072, -0.1276));
+    }
 }

@@ -2,8 +2,10 @@
 <resources>
     <string name="app_name">Live sky</string>
     <string name="description">Bing\'s picture of the day with the real sun, moon, stars and weather</string>
+    <string name="wifi_only">Download new wallpaper only via Wi-Fi</string>
+    <string name="wifi_only_note">On mobile data the sky stays on the pictures it already holds.</string>
 
-    <!-- "latitude,longitude" of the sky and the weather: Limassol, like the launcher's weather_location. -->
+    <!-- "latitude,longitude" of the sky and the weather until the phone gives its location: Limassol, like the launcher's weather_location. -->
     <string name="sky_location" translatable="false">34.7030,33.0502</string>
     <!-- The compass direction the viewer looks, degrees: 180 is south (docs/live-sky.md). -->
     <integer name="sky_facing">180</integer>

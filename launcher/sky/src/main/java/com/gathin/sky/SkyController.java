@@ -17,13 +17,16 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.BooleanSupplier;
 
 /**
  * Keeps one live sky up to date for a host (the TV launcher's Home, the phone wallpaper): the picture
  * every screen shows, from the bridge (every 30 seconds; Next on any screen moves all, FLEET-332), its sky
  * pack (every 5 minutes), the weather (every 10 minutes while a pack is there)
  * and a new frame from SkyRenderer every minute. The host gives the surface size, says which picture
- * is on screen, calls {@link #update} once a minute while it is visible, and draws {@link #renderer}.
+ * is on screen, calls {@link #update} once a minute while it is visible, and draws {@link #renderer}. A host
+ * that moves gives its place ({@link #place}); a host on a metered network can hold the downloads of packs
+ * ({@link #downloads}, FLEET-618).
  *
  * All calls on the main thread; the network and the decoding run on a worker.
  */
@@ -50,11 +53,17 @@ public final class SkyController {
     private static final String SHARED_FILE = "shared.txt";
     /** The reading a weather override edits when no real one came in yet. */
     private static final OpenMeteo.Current MILD = new OpenMeteo.Current(18, 0, true, 0, 0, 0, 0, 0, 50_000);
+    /** A move shorter than this, in km, keeps the sky's place: the sun moves under 0.1 degree, the weather is the same. */
+    static final double MOVE_KM = 10;
 
     private final SkyRenderer renderer;
     private final File root;
     private final String api;
-    private final String location;
+    /** The place of the sky and the weather: "latitude,longitude" and its two numbers. */
+    private String location;
+    private double lat;
+    private double lon;
+    private BooleanSupplier downloads = () -> true;
     private final String bridge;
     private final String token;
     private final Listener listener;
@@ -87,7 +96,9 @@ public final class SkyController {
         this.bridge = bridge;
         this.token = token;
         this.listener = listener;
-        renderer = new SkyRenderer(stars, moon, at[0], at[1], facing, this::frameReady);
+        lat = at[0];
+        lon = at[1];
+        renderer = new SkyRenderer(stars, moon, facing, this::frameReady);
         String last = lastShared(root);
         if (!last.isEmpty()) {
             id = last;
@@ -158,6 +169,38 @@ public final class SkyController {
         if (!shared && pinned.isEmpty()) show(pictureId);
     }
 
+    /**
+     * The host is now at {@code latitude}, {@code longitude}: after a move of {@link #MOVE_KM} or more the sun,
+     * moon, stars and weather are for the new place.
+     */
+    public void place(double latitude, double longitude) {
+        if (!far(lat, lon, latitude, longitude)) return;
+        lat = latitude;
+        lon = longitude;
+        location = latitude + "," + longitude;
+        weatherAt = 0;
+        Log.i(TAG, "place: " + location);
+        compose();
+    }
+
+    /** The two places are {@link #MOVE_KM} or more apart, on a sphere of the earth's mean radius. */
+    static boolean far(double lat1, double lon1, double lat2, double lon2) {
+        double p1 = Math.toRadians(lat1);
+        double p2 = Math.toRadians(lat2);
+        double dp = p2 - p1;
+        double dl = Math.toRadians(lon2 - lon1);
+        double h = Math.sin(dp / 2) * Math.sin(dp / 2) + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) * Math.sin(dl / 2);
+        return 2 * 6371 * Math.asin(Math.sqrt(Math.min(1, h))) >= MOVE_KM;
+    }
+
+    /**
+     * Packs download only while {@code allowed} says so; until then the packs on disk show, and a picture with
+     * no pack on disk keeps the frame of the one before.
+     */
+    public void downloads(BooleanSupplier allowed) {
+        downloads = allowed;
+    }
+
     /** Next background on this screen: the bridge steps every screen to the next sky pack. */
     public void next() {
         askBridge(System.currentTimeMillis(), true);
@@ -224,7 +267,7 @@ public final class SkyController {
     private void compose() {
         if (pack == null) return;
         long millis = fixedTime > 0 ? fixedTime : System.currentTimeMillis();
-        renderer.show(pack, width, height, millis, shownWeather());
+        renderer.show(pack, width, height, millis, shownWeather(), lat, lon);
     }
 
     private OpenMeteo.Current shownWeather() {
@@ -239,10 +282,11 @@ public final class SkyController {
 
     private void fetchWeather() {
         weatherLoading = true;
+        String place = location;
         worker.execute(() -> {
             OpenMeteo.Current fresh = null;
             try {
-                fresh = OpenMeteo.current(api, location);
+                fresh = OpenMeteo.current(api, place);
             } catch (IOException | JSONException e) {
                 Log.w(TAG, "weather: " + e);
             }
@@ -290,10 +334,11 @@ public final class SkyController {
         syncing = true;
         packAt = now;
         String pictureId = id;
+        boolean fetch = downloads.getAsBoolean();
         worker.execute(() -> {
             SkyPack found = SkyPack.load(root, pictureId);
             postPack(pictureId, found);
-            if (!bridge.isEmpty() && !token.isEmpty()) {
+            if (fetch && !bridge.isEmpty() && !token.isEmpty()) {
                 try {
                     if (!root.isDirectory() && !root.mkdirs()) throw new IOException("mkdir failed: " + root);
                     if (SkyPack.sync(root, pictureId, bridge, token)) {
@@ -304,7 +349,7 @@ public final class SkyController {
                     Log.d(TAG, "pack " + pictureId + ": " + e);
                 }
             }
-            if (found == null) main.post(() -> noPack(pictureId));
+            if (found == null && fetch) main.post(() -> noPack(pictureId));
         });
         worker.execute(() -> main.post(() -> syncing = false));
     }

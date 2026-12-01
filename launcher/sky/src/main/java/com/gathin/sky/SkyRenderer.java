@@ -24,27 +24,29 @@ public final class SkyRenderer {
     private static final String TAG = "SkyRenderer";
     private static final long GLASS_RAIN_MS = 16;
 
-    /** What the next composition shows: one pack on one surface at one instant, in one weather. */
+    /** What the next composition shows: one pack on one surface at one instant and place, in one weather. */
     private static final class Request {
         final SkyPack pack;
         final int width;
         final int height;
         final long millis;
         final OpenMeteo.Current weather;
+        final double lat;
+        final double lon;
 
-        Request(SkyPack pack, int width, int height, long millis, OpenMeteo.Current weather) {
+        Request(SkyPack pack, int width, int height, long millis, OpenMeteo.Current weather, double lat, double lon) {
             this.pack = pack;
             this.width = width;
             this.height = height;
             this.millis = millis;
             this.weather = weather;
+            this.lat = lat;
+            this.lon = lon;
         }
     }
 
     private final StarCatalog catalog;
     private final SkyBodies bodies;
-    private final double lat;
-    private final double lon;
     private final double facing;
     private final Runnable onFrame;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -72,19 +74,20 @@ public final class SkyRenderer {
     private Request pending;
 
     /** {@code onFrame} runs on the main thread when a new frame is ready to draw. */
-    SkyRenderer(StarCatalog catalog, float[] moonAlbedo, double lat, double lon, double facing, Runnable onFrame) {
+    SkyRenderer(StarCatalog catalog, float[] moonAlbedo, double facing, Runnable onFrame) {
         this.catalog = catalog;
         this.bodies = new SkyBodies(catalog, moonAlbedo);
-        this.lat = lat;
-        this.lon = lon;
         this.facing = facing;
         this.onFrame = onFrame;
     }
 
-    /** Composes {@code pack} at {@code millis}; while one composition runs, only the newest request waits. */
-    void show(SkyPack pack, int width, int height, long millis, OpenMeteo.Current current) {
+    /**
+     * Composes {@code pack} at {@code millis} for the sky over {@code lat}, {@code lon}; while one composition runs,
+     * only the newest request waits.
+     */
+    void show(SkyPack pack, int width, int height, long millis, OpenMeteo.Current current, double lat, double lon) {
         if (width <= 0 || height <= 0) return;
-        Request request = new Request(pack, width, height, millis, current);
+        Request request = new Request(pack, width, height, millis, current, lat, lon);
         if (busy) {
             pending = request;
             return;
@@ -103,7 +106,7 @@ public final class SkyRenderer {
         SkyModel.Effects fx = r.weather == null ? SkyModel.CALM : SkyModel.effects(r.weather, facing);
         SkyBodies.Stars list = new SkyBodies.Stars(catalog.size());
         SkyFrame frame = working;
-        int index = frame == null ? -1 : frame.compose(r.millis, lat, lon, fx, list);
+        int index = frame == null ? -1 : frame.compose(r.millis, r.lat, r.lon, fx, list);
         // One line a minute: what the frame shows can be checked over logcat against the clock.
         if (index >= 0) {
             Log.i(TAG, String.format(java.util.Locale.ROOT, "frame %s rev %d at %d: sun %.1f/%.0f, %s, glow %.2f, clouds %.2f",
@@ -134,7 +137,7 @@ public final class SkyRenderer {
         if (pending != null) {
             Request next = pending;
             pending = null;
-            show(next.pack, next.width, next.height, next.millis, next.weather);
+            show(next.pack, next.width, next.height, next.millis, next.weather, next.lat, next.lon);
         }
     }
 

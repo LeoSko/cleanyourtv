@@ -1,5 +1,6 @@
 package com.gathin.skywall;
 
+import android.Manifest;
 import android.app.WallpaperColors;
 import android.app.WallpaperManager;
 import android.content.BroadcastReceiver;
@@ -8,6 +9,7 @@ import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
@@ -15,6 +17,8 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.location.Location;
+import android.location.LocationManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -27,6 +31,7 @@ import android.view.SurfaceHolder;
 import com.gathin.sky.Bing;
 import com.gathin.sky.Bitmaps;
 import com.gathin.sky.Net;
+import com.gathin.sky.OpenMeteo;
 import com.gathin.sky.SkyController;
 import com.gathin.sky.SkyModel;
 
@@ -54,6 +59,10 @@ import java.util.concurrent.Executors;
  * For tests a debug build takes the weather from a broadcast until code -1 (FLEET-577):
  * {@code am broadcast -a com.gathin.skywall.SKY_DEBUG --ei code 63 --ei clouds 80}
  *
+ * The sky follows the phone (FLEET-618): once an hour while visible the coarse location, when granted, moves the
+ * sun, moon, stars and weather after a big move; the last place stays for the next start. With "Download new
+ * wallpaper only via Wi-Fi" (Settings, on by default) no picture or pack downloads on mobile data.
+ *
  * Nothing runs while the wallpaper is hidden: the minute tick, the frames and the downloads all stop
  * in {@link Engine#onVisibilityChanged} and catch up when it shows again.
  */
@@ -68,6 +77,7 @@ public class SkyWallpaper extends WallpaperService {
         private static final String TAG = "SkyWallpaper";
         private static final long MINUTE_MS = 60_000L;
         private static final long CHECK_MS = 60 * 60_000L;
+        private static final long LOCATE_MS = 60 * 60_000L;
         private static final long DOUBLE_TAP_MS = 400;
 
         private final Handler main = new Handler(Looper.getMainLooper());
@@ -79,6 +89,7 @@ public class SkyWallpaper extends WallpaperService {
             public void run() {
                 if (controller != null) controller.update();
                 checkPicture();
+                locate();
                 drawFrame();
                 updateColors();
                 main.postDelayed(this, MINUTE_MS);
@@ -86,6 +97,8 @@ public class SkyWallpaper extends WallpaperService {
         };
         private final File file = new File(getFilesDir(), "picture.jpg");
         private final SharedPreferences preferences = getSharedPreferences("picture", Context.MODE_PRIVATE);
+        /** The last place the phone gave, "latitude,longitude". */
+        private final SharedPreferences place = getSharedPreferences("place", Context.MODE_PRIVATE);
         private SkyController controller;
         private Bitmap plain;
         private int width;
@@ -94,6 +107,7 @@ public class SkyWallpaper extends WallpaperService {
         private boolean live;
         private boolean checking;
         private long lastCheck;
+        private long lastLocate;
         private long lastTap;
         private WallpaperColors colors;
         private final BroadcastReceiver debug = new BroadcastReceiver() {
@@ -124,7 +138,16 @@ public class SkyWallpaper extends WallpaperService {
                     getString(R.string.weather_api), getString(R.string.sky_location),
                     getResources().getInteger(R.integer.sky_facing), getString(R.string.bridge_url),
                     getString(R.string.bridge_token), this::onFrame);
-            if (controller != null) controller.picture(Bing.id(preferences.getString("urlbase", "")));
+            if (controller != null) {
+                controller.downloads(() -> Settings.downloadsAllowed(SkyWallpaper.this));
+                String at = place.getString("at", "");
+                try {
+                    if (!at.isEmpty()) controller.place(OpenMeteo.latLon(at)[0], OpenMeteo.latLon(at)[1]);
+                } catch (IOException e) {
+                    Log.w(TAG, "saved place: " + e);
+                }
+                controller.picture(Bing.id(preferences.getString("urlbase", "")));
+            }
             if (controller != null && (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
                 IntentFilter filter = new IntentFilter("com.gathin.skywall.SKY_DEBUG");
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -322,7 +345,7 @@ public class SkyWallpaper extends WallpaperService {
         /** At most once an hour while visible: a new day brings a new picture, and its pack. */
         private void checkPicture() {
             long now = System.currentTimeMillis();
-            if (checking || now - lastCheck < CHECK_MS) return;
+            if (checking || now - lastCheck < CHECK_MS || !Settings.downloadsAllowed(SkyWallpaper.this)) return;
             lastCheck = now;
             checking = true;
             worker.execute(() -> {
@@ -340,6 +363,38 @@ public class SkyWallpaper extends WallpaperService {
                 String fresh = urlbase;
                 main.post(() -> pictureChecked(fresh));
             });
+        }
+
+        /** At most once an hour while visible: the newest location any provider holds, then a fresh coarse one. */
+        private void locate() {
+            long now = System.currentTimeMillis();
+            if (controller == null || now - lastLocate < LOCATE_MS || checkSelfPermission(
+                    Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return;
+            lastLocate = now;
+            LocationManager locations = getSystemService(LocationManager.class);
+            try {
+                Location best = null;
+                for (String provider : locations.getProviders(true)) {
+                    Location known = locations.getLastKnownLocation(provider);
+                    if (known != null && (best == null || known.getTime() > best.getTime())) best = known;
+                }
+                located(best);
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
+                for (String provider : locations.getProviders(true)) {
+                    if (LocationManager.PASSIVE_PROVIDER.equals(provider)) continue;
+                    locations.getCurrentLocation(provider, null, getMainExecutor(), this::located);
+                    return;
+                }
+            } catch (SecurityException e) {
+                Log.w(TAG, "location: " + e);
+            }
+        }
+
+        /** A place from the phone: saved for the next start, and the sky's after a big move. */
+        private void located(Location at) {
+            if (at == null || controller == null) return;
+            place.edit().putString("at", at.getLatitude() + "," + at.getLongitude()).apply();
+            controller.place(at.getLatitude(), at.getLongitude());
         }
 
         private void pictureChecked(String urlbase) {
