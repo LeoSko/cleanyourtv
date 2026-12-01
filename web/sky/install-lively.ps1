@@ -6,9 +6,9 @@
 # Lively's library takes a local web wallpaper only, so a stub page there opens the hosted one, which
 # reads the sky packs with this PC's own read-only token.
 # The lock screen gets a still of the sky every 15 minutes (lockscreen.ps1), a sky that Lively left paused is
-# set again (heal.ps1; both, and explore.ps1, set.ps1 and screens.ps1, must sit next to this file), no sky goes
+# set again (heal.ps1; both, and explore.ps1, set.ps1, screens.ps1 and LiveSky.cs, must sit next to this file), no sky goes
 # on a virtual display (screens.ps1),
-# the screensaver is Lively's, so the idle screen shows the moving sky, and the desktop's right-click
+# the screensaver (LiveSky.cs, built here) shows the moving sky while the PC idles, and the desktop's right-click
 # menu gets "Next sky picture".
 #   powershell -ExecutionPolicy Bypass -File install-lively.ps1 -Token <token> -Facing 270 [-Size 0.5]
 param(
@@ -118,19 +118,27 @@ foreach ($key in $items.Keys) {
     Set-ItemProperty "$menu\$key\command" -Name '(default)' -Value $items[$key][1]
 }
 
-# The screensaver: Lively's own .scr shows the moving sky while the PC idles. The timeout and the password
-# on wake stay as Windows (or the employer's policy) has them. Windows runs a .scr path with no spaces only.
+# The screensaver shows the moving sky while the PC idles: LiveSky.scr opens the stub's page in one fixed WebView2
+# profile, so the pack comes from its cache. Lively's own .scr opened a new profile in TEMP on each start and
+# downloaded the pack again (FLEET-612). The timeout and the password on wake stay as Windows (or the employer's
+# policy) has them. Windows runs a .scr path with no spaces only.
 $saver = Join-Path $env:LOCALAPPDATA 'LiveSky'
-$scr = Join-Path $saver 'Lively.scr'
+$scr = Join-Path $saver 'LiveSky.scr'
 New-Item -ItemType Directory -Force -Path $saver | Out-Null
-$zip = Join-Path $env:TEMP 'lively_utility_screensaver.zip'
-Invoke-WebRequest -UseBasicParsing -OutFile $zip `
-    'https://github.com/lively-community/lively/releases/download/v2.2.1.0/lively_utility_screensaver.zip'
-Expand-Archive $zip $saver -Force
-Remove-Item $zip
-if ((Get-FileHash $scr -Algorithm SHA256).Hash -ne 'AEEEDE258CBF10C79704167A2EFAB17EA75020F5F44C9389FCF82FF1DAEBFF51') {
-    Remove-Item $scr
-    throw 'Lively.scr does not match the v2.2.1.0 release'
+Remove-Item (Join-Path $saver 'Lively.scr'), (Join-Path $saver 'Instructions.txt') -ErrorAction SilentlyContinue
+$sdk = Join-Path $env:TEMP 'webview2-sdk'
+Invoke-WebRequest -UseBasicParsing -OutFile "$sdk.zip" 'https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40'
+if ((Get-FileHash "$sdk.zip" -Algorithm SHA256).Hash -ne 'EF128016DD1E51C59178C827ED5B8AA3322C57AFA8675D930F8109505542AD74') {
+    throw 'The WebView2 SDK package does not match 1.0.2903.40'
 }
+Expand-Archive "$sdk.zip" $sdk -Force
+Copy-Item "$sdk\lib\net462\Microsoft.Web.WebView2.Core.dll", "$sdk\lib\net462\Microsoft.Web.WebView2.WinForms.dll",
+    "$sdk\runtimes\win-x64\native\WebView2Loader.dll" $saver -Force
+Remove-Item "$sdk.zip", $sdk -Recurse
+Get-Process LiveSky -ErrorAction SilentlyContinue | Stop-Process
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /target:winexe "/out:$scr" `
+    "/r:$saver\Microsoft.Web.WebView2.Core.dll" "/r:$saver\Microsoft.Web.WebView2.WinForms.dll" `
+    /r:System.Windows.Forms.dll /r:System.Drawing.dll (Join-Path $PSScriptRoot 'LiveSky.cs')
+if ($LASTEXITCODE) { throw 'LiveSky.scr did not build' }
 Set-ItemProperty 'HKCU:\Control Panel\Desktop' -Name 'SCRNSAVE.EXE' -Value $scr
 Set-ItemProperty 'HKCU:\Control Panel\Desktop' -Name 'ScreenSaveActive' -Value '1'
