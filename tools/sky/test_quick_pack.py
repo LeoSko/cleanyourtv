@@ -47,13 +47,23 @@ def fake_run(tmp_path, monkeypatch):
 
     monkeypatch.setattr(make_packs, "upload", upload)
     monkeypatch.setattr(sys, "argv", ["make_packs.py", "--quick"])
-    return devices, uploads
+    real_run = subprocess.run
+    broker = []
+
+    def run(args, *rest, **kw):
+        if args and args[0] == make_packs.GPU:
+            broker.append(args[1])
+        return real_run(args, *rest, **kw)
+
+    monkeypatch.setattr(make_packs.subprocess, "run", run)
+    return devices, uploads, broker
 
 
 def test_new_picture_is_published_while_a_better_job_holds_the_gpu(tmp_path, monkeypatch):
-    devices, uploads = fake_run(tmp_path, monkeypatch)
+    devices, uploads, broker = fake_run(tmp_path, monkeypatch)
     ollama = [make_packs.GPU, "acquire", "ollama", "--prio", "3", "--mib", "14336", "--ttl", "600"]
     subprocess.run(ollama, check=True)
+    broker.clear()  # the patch is on the subprocess module: the line above is noted too
     start = time.time()
 
     make_packs.main()
@@ -61,7 +71,8 @@ def test_new_picture_is_published_while_a_better_job_holds_the_gpu(tmp_path, mon
     pid, rev, wide, order, at = uploads[0]
     print(f"quick pack published {at - start:.1f} s after the run started, the GPU held by ollama (prio 3)")
     assert (pid, rev, wide, order) == ("NewPic", 2, True, ["NewPic"])
-    assert at - start < make_packs.GPU_WAIT_S, "the quick pack does not wait for the GPU"
+    # Not a time limit: a busy CPU makes the build itself slower than the wait (FLEET-601).
+    assert "acquire" not in broker, "the quick pack does not wait for the GPU"
     assert len(uploads) == 1, "--quick builds no full pack"
     assert devices and set(devices) == {-1}, "the quick pack's masks ran on the CPU"
     quick = make_packs.QUICK / "NewPic"
@@ -71,7 +82,7 @@ def test_new_picture_is_published_while_a_better_job_holds_the_gpu(tmp_path, mon
 
 
 def test_the_full_pack_replaces_the_quick_one(tmp_path, monkeypatch):
-    devices, uploads = fake_run(tmp_path, monkeypatch)
+    devices, uploads, _broker = fake_run(tmp_path, monkeypatch)
     quick = make_packs.quick_pack("NewPic", make_packs.source_image(make_packs.WORK / "NewPic", "", make_packs.FULL))
     make_packs.publish_scene(quick)
     quick_rev = json.loads((quick / "scene.json").read_text())["rev"]
