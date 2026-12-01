@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from urllib.error import HTTPError
 
 import numpy as np
 from PIL import Image, ImageFilter, ImageOps
@@ -363,10 +364,16 @@ def main():
         return
     # The vision model runs before ComfyUI starts: both do not fit in VRAM at once.
     images = {pid: source_image(WORK / pid, url, FULL) for pid, url in todo.items()}
-    daylight = {
-        pid: (WORK / pid / "day.jpg").is_file() or in_daylight(image)
-        for pid, image in images.items()
-    }
+    try:
+        daylight = {
+            pid: (WORK / pid / "day.jpg").is_file() or in_daylight(image)
+            for pid, image in images.items()
+        }
+    except HTTPError as e:
+        # The broker leases only its own jobs: the desktop, WSL and the emulator can hold the VRAM the
+        # vision model needs, and it does not load (HTTP 500, FLEET-599). Not a failed run: a wait.
+        print(f"vision model did not load (HTTP {e.code}): the pictures wait for the next run", flush=True)
+        return
     if gpu_yield():
         return
     with comfy.Comfy() as server:

@@ -5,6 +5,8 @@ import base64
 import io
 import json
 import os
+import time
+import urllib.error
 import urllib.request
 
 import numpy as np
@@ -43,8 +45,16 @@ def ask_vision(question: str, *images: Image.Image) -> str:
         json.dumps(body).encode(),
         {"Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(request, timeout=900) as r:
-        return json.loads(r.read())["message"]["content"].strip().lower()
+    # keep_alive 0 frees the card for the GPU build; a load right after the last unload can fail GPU
+    # discovery (HTTP 500, FLEET-599): one more try once the unload is through
+    for attempt in (1, 2):
+        try:
+            with urllib.request.urlopen(request, timeout=900) as r:
+                return json.loads(r.read())["message"]["content"].strip().lower()
+        except urllib.error.HTTPError as e:
+            if e.code != 500 or attempt == 2:
+                raise
+            time.sleep(5)
 
 
 def in_daylight(image: Image.Image) -> bool:
