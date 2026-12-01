@@ -156,6 +156,9 @@ A slow camera drift moves near land more than far land. `d` is `depth.png` (0 fa
   nearest depth within that reach lets the march start one step above the first that can meet land: sky
   pixels read the depth twice instead of eleven times, with the same output.
 - The sky mask moves with the land (read at `s`): the bodies, the clouds and the rays stay behind the hills.
+- On a snow picture (`make_packs.SNOW`) each animal standing on the field takes one depth, the median of its
+  body (`layers.flat_bodies`, FLEET-597): the depth model gives its head and rim less depth than its middle,
+  and the drift bent it by 3 to 5 px at 4K.
 - The projector and the phone draw the warp as a mesh. Each vertex at `src` goes to
   `0.5 + (src - 0.5 - a * m(t) * d) / (1 - 2 a d)`, with `d` read at the vertex.
 

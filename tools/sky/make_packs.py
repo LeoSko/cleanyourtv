@@ -66,6 +66,7 @@ QUICK = WORK / ".quick"
 VARIANTS = ("day", *comfy.PROMPTS)
 # Snow scenes: the sky segmenter has no snow class, so only the sky above the land counts (layers.open_sky).
 # Sky seen under land (through leaves, a window or an arch) is real elsewhere, so the cut is per picture.
+# Their animals stand on a flat field: each body takes one depth (layers.flat_bodies).
 SNOW = {"EmperorAntarctica"}
 
 
@@ -200,7 +201,8 @@ def finish(
     graded: every variant is the photo in the light of its time, as on a still pack, with no AI edit."""
     day = np.asarray(day_image)
     sky = layers.sky_mask(day_image)
-    if (pack.parent.name if pack.name == "wide" else pack.name) in SNOW:
+    snow = (pack.parent.name if pack.name == "wide" else pack.name) in SNOW
+    if snow:
         sky = layers.open_sky(sky)
     old = pack / "scene.json"
     prev = json.loads(old.read_text()) if old.is_file() else {}
@@ -228,7 +230,10 @@ def finish(
             aligned = (day * GRADE[name]).round().astype(np.uint8)
         save_jpg(pack, name, aligned)
     Image.fromarray(sky).save(pack / "sky.png")
-    Image.fromarray(layers.depth_map(day_image, sky)).save(pack / "depth.png")
+    depth = layers.depth_map(day_image, sky)
+    if snow:
+        depth = layers.flat_bodies(depth, sky)
+    Image.fromarray(depth).save(pack / "depth.png")
     rev = prev.get("rev", 0) + 1
     old.write_text(
         json.dumps(
