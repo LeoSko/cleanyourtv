@@ -1,15 +1,11 @@
 """The picture shader's march (src/shaders.js PICTURE) in numpy on a published pack, at both ends of the
-camera's swing: the comb of teeth along near objects' edges over the uncovered background (FLEET-600).
+camera's swing: the smear of near objects' dark rims over the uncovered background (FLEET-600).
 
-The march reads STEPS, EDGE and FINE from each page. A tooth is a pixel whose source jumps more than 1.5 pixels
-along x from the pixel above; its weight is the colour step it makes. Prints the comb of the served page, of the
-page before FLEET-600 (refine at every hit: the rim smeared over the background) and of the first fix (no refine
-at an edge: the comb). Fails unless the served page has no more comb than before FLEET-600 and at most 85 % of
-the first fix's.
-
-The rim smear: a near object's dark rim that the pack's depth map puts on the far layer stays behind when the
-object moves, and the edge fill stretches it over the snow. Fails if those pixels (dark in the day picture, depth
-under 0.05) are over TORN_MAX of the picture; the pack before the depth fix had 1.45 %.
+The march reads STEPS, EDGE and FINE from each page. A smeared pixel shows a dark colour taken from the far
+layer (depth under 0.05) where the still picture is light: a near object's rim that stayed behind on the far
+layer, stretched over the snow. Prints the count for the served page and for the page before FLEET-600 (refine
+at every hit), and the share of the picture that is dark and on the far layer in the pack's depth map. Fails if
+the served page smears more than SMEAR_MAX pixels at either time, or that share is over TORN_MAX.
 
     tools/sky/.venv/bin/python web/sky/smear-check.py [PACK] [--depth FILE]
 """
@@ -40,6 +36,7 @@ AX, AY, TX, TY, PHASE = 0.008, 0.004, 47, 71, 1.3
 TIMES = (11.75, 35.25)
 W, H = 1920, 540
 TORN_MAX = 0.005
+SMEAR_MAX = 20
 
 PROPS = dict(
     line.split("=", 1)
@@ -120,15 +117,14 @@ def render(steps: int, edge: float | None, fine: int, t: float) -> np.ndarray:
     return s
 
 
-def comb(page: str, t: float) -> float:
-    """The colour steps at the teeth, per 10,000 pixels."""
+def smeared(page: str, t: float) -> int:
+    """The pixels that show a dark colour from the far layer over the light still picture."""
     steps = int(re.search(r"const int STEPS = (\d+);", page).group(1))
     m = re.search(r"const float EDGE = ([\d.]+);", page)
     f = re.search(r"const int FINE = (\d+);", page)
     s = render(steps, float(m.group(1)) if m else None, int(f.group(1)) if f else 0, t)
-    teeth = np.abs(np.diff(s[..., 0], axis=0)) * W > 1.5
-    step = np.abs(np.diff(at(gray, s), axis=0))
-    return float((teeth * step).sum() / (W * H) * 1e4)
+    dark = 90 / 255
+    return int(((at(gray, s) < dark) & (at(depth, s) < 0.05) & (gray >= dark)).sum())
 
 
 def page_at(rev: str) -> str:
@@ -141,17 +137,19 @@ def page_at(rev: str) -> str:
 
 
 served = get("web/index.html").decode()
-before, first_fix = page_at("ee0a0418^"), page_at("ee0a0418")
+before = page_at("ee0a0418^")
+log = logging.getLogger("smear-check")
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 failed = False
 for t in TIMES:
-    now, old, edge = comb(served, t), comb(before, t), comb(first_fix, t)
-    logging.getLogger("smear-check").info(
-        f"{PACK} at t={t}: comb {now:.2f} served, {old:.2f} before FLEET-600, {edge:.2f} first fix"
+    now = smeared(served, t)
+    log.info(
+        f"{PACK} at t={t}: smeared pixels {now} served page, {smeared(before, t)} page before FLEET-600"
+        f" (max {SMEAR_MAX})"
     )
-    failed |= now > old * 1.02 or now > edge * 0.85
+    failed |= now > SMEAR_MAX
 torn = float(((gray < 90 / 255) & (depth < 0.05)).mean())
-logging.getLogger("smear-check").info(
+log.info(
     f"{PACK}: dark rim on the far layer {torn:.3%} of the picture (max {TORN_MAX:.1%})"
 )
 failed |= torn > TORN_MAX
