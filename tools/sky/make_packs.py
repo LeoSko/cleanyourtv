@@ -203,7 +203,7 @@ def finish(
     sky = layers.sky_mask(day_image)
     snow = (pack.parent.name if pack.name == "wide" else pack.name) in SNOW
     if snow:
-        sky = layers.open_sky(sky)
+        sky = layers.open_sky(sky, day_image)
     old = pack / "scene.json"
     prev = json.loads(old.read_text()) if old.is_file() else {}
     # The first run decides still once per pack: near MIN_SKY the mask of one run (GPU) read under it and
