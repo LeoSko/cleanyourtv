@@ -134,26 +134,27 @@ function link(gl, fragment, uniforms, units) {
 }
 
 // scale=auto on a slow GPU, after warm frames: a frame (the median of samples, each waited for) over flowMs
-// draws the flow at half resolution, and one still over pictureMs then draws the whole moving picture at half
-// size, stretched by CSS.
+// draws the flow at half resolution, and one still over pictureMs then draws the whole page at half size,
+// stretched by CSS: the overlay, shine and fade canvases too, each a full-screen surface (FLEET-570).
 const AUTO = { half: 0.5, flowMs: 30, pictureMs: 60, warm: 30, samples: 5 };
 
 export class Living {
   // Null when the browser has no WebGL: the page then shows the still picture. scale: the flow pass's share of
-  // the full resolution, 1 for none; 'auto' picks it, and the picture's size, from the measured frame time.
-  static create(scale) {
+  // the full resolution, 1 for none; 'auto' picks it, and the page's size, from the measured frame time.
+  // size: the page's share of the screen's resolution.
+  static create(scale, size) {
     const canvas = document.createElement('canvas');
     const gl = canvas.getContext('webgl', { alpha: false, antialias: false, premultipliedAlpha: true });
     if (!gl) return null;
     try {
-      return new Living(canvas, gl, scale);
+      return new Living(canvas, gl, scale, size);
     } catch (e) {
       console.warn('living', e);
       return null;
     }
   }
 
-  constructor(canvas, gl, scale) {
+  constructor(canvas, gl, scale, size) {
     this.canvas = canvas;
     this.gl = gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -188,8 +189,8 @@ export class Living {
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     this.auto = scale === 'auto';
     this.scale = this.auto ? 1 : Math.max(0.25, Math.min(1, Number(scale) || 1));
-    // The moving picture's share of the frame size.
-    this.size = 1;
+    // The page's share of the screen's resolution: the frame is composed at this size.
+    this.size = Math.max(0.25, Math.min(1, size));
     this.flownSize = '';
     this.frames = 0;
     this.costs = [];
@@ -287,7 +288,7 @@ export class Living {
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
-    const w = Math.round(frame.width * this.size), h = Math.round(frame.height * this.size);
+    const w = frame.width, h = frame.height;
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w;
       this.canvas.height = h;

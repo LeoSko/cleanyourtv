@@ -10,16 +10,18 @@
 # on a virtual display (screens.ps1),
 # the screensaver is Lively's, so the idle screen shows the moving sky, and the desktop's right-click
 # menu gets "Next sky picture".
-#   powershell -ExecutionPolicy Bypass -File install-lively.ps1 -Token <token> -Facing 270
+#   powershell -ExecutionPolicy Bypass -File install-lively.ps1 -Token <token> -Facing 270 [-Size 0.5]
 param(
     [Parameter(Mandatory = $true)][string]$Token,
-    [Parameter(Mandatory = $true)][int]$Facing
+    [Parameter(Mandatory = $true)][int]$Facing,
+    # The page's share of the screen's resolution: 0.5 on a weak GPU at 4K (the work PC's P400, FLEET-570).
+    [double]$Size = 1
 )
 $ErrorActionPreference = 'Stop'
 $lively = Join-Path $env:LOCALAPPDATA 'Programs\Lively Wallpaper\Lively.exe'
 $dir = Join-Path $env:LOCALAPPDATA 'Lively Wallpaper\Library\wallpapers\live-sky'
 # scale=auto: a slow GPU draws the sky's flow, and if still slow the moving picture, at half size (FLEET-570).
-$url = "https://dash.seapy.org/api/tv/device/sky/web/index.html?token=$Token&facing=$Facing&scale=auto"
+$url = "https://dash.seapy.org/api/tv/device/sky/web/index.html?token=$Token&facing=$Facing&scale=auto&size=$Size"
 
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 @{

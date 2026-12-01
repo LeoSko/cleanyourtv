@@ -53,8 +53,9 @@ const url = (path, extra = '') => `${new URL(path, api)}?token=${encodeURICompon
 const weatherLayer = new WeatherLayer();
 // The moving picture (WebGL); without it the page shows the minute's still.
 // scale=<0.25..1> draws the sky's flow at that share of the resolution; scale=auto picks it, and on a slower
-// GPU a half-size moving picture, once after the start.
-const living = Living.create(query.get('scale') || 1);
+// GPU a half-size page, once after the start. size=<0.25..1> composes the whole page at that share of the
+// screen's resolution, CSS stretches it: on a weak GPU at 4K each full-size surface costs it much (FLEET-570).
+const living = Living.create(query.get('scale') || 1, number('size', 1));
 if (living) document.body.prepend(living.canvas);
 const state = {
   revs: {}, order: [], wantedId: '', pack: null, frame: null, shown: null, fade: null,
@@ -202,7 +203,8 @@ async function compose() {
   }
   state.composing = true;
   try {
-    const frame = await target(Math.round(innerWidth * devicePixelRatio), Math.round(innerHeight * devicePixelRatio));
+    const size = devicePixelRatio * (living ? living.size : 1);
+    const frame = await target(Math.round(innerWidth * size), Math.round(innerHeight * size));
     if (frame) {
       const reading = shownWeather();
       const fx = reading ? SkyModel.effects(reading, FACING) : SkyModel.CALM;
@@ -245,6 +247,8 @@ function drawPicture(shown, frame, now) {
   const t = FIXED_MOTION >= 0 ? FIXED_MOTION / 1000 : living.advance(now);
   if (drawn.picture !== shown || drawn.flow !== living.flow || shift(drawn.t, t, frame.width) >= 1) {
     living.render(frame, t, weatherLayer.fx.windDx);
+    // scale=auto halved the page on a slow GPU: compose the frame at the new size.
+    if (Math.round(innerWidth * devicePixelRatio * living.size) !== frame.width) compose();
     drawn.picture = shown;
     drawn.flow = living.flow;
     drawn.t = t;

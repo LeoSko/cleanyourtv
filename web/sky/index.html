@@ -1086,26 +1086,27 @@ function link(gl, fragment, uniforms, units) {
 }
 
 // scale=auto on a slow GPU, after warm frames: a frame (the median of samples, each waited for) over flowMs
-// draws the flow at half resolution, and one still over pictureMs then draws the whole moving picture at half
-// size, stretched by CSS.
+// draws the flow at half resolution, and one still over pictureMs then draws the whole page at half size,
+// stretched by CSS: the overlay, shine and fade canvases too, each a full-screen surface (FLEET-570).
 const AUTO = { half: 0.5, flowMs: 30, pictureMs: 60, warm: 30, samples: 5 };
 
 class Living {
   // Null when the browser has no WebGL: the page then shows the still picture. scale: the flow pass's share of
-  // the full resolution, 1 for none; 'auto' picks it, and the picture's size, from the measured frame time.
-  static create(scale) {
+  // the full resolution, 1 for none; 'auto' picks it, and the page's size, from the measured frame time.
+  // size: the page's share of the screen's resolution.
+  static create(scale, size) {
     const canvas = document.createElement('canvas');
     const gl = canvas.getContext('webgl', { alpha: false, antialias: false, premultipliedAlpha: true });
     if (!gl) return null;
     try {
-      return new Living(canvas, gl, scale);
+      return new Living(canvas, gl, scale, size);
     } catch (e) {
       console.warn('living', e);
       return null;
     }
   }
 
-  constructor(canvas, gl, scale) {
+  constructor(canvas, gl, scale, size) {
     this.canvas = canvas;
     this.gl = gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -1140,8 +1141,8 @@ class Living {
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     this.auto = scale === 'auto';
     this.scale = this.auto ? 1 : Math.max(0.25, Math.min(1, Number(scale) || 1));
-    // The moving picture's share of the frame size.
-    this.size = 1;
+    // The page's share of the screen's resolution: the frame is composed at this size.
+    this.size = Math.max(0.25, Math.min(1, size));
     this.flownSize = '';
     this.frames = 0;
     this.costs = [];
@@ -1239,7 +1240,7 @@ class Living {
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
-    const w = Math.round(frame.width * this.size), h = Math.round(frame.height * this.size);
+    const w = frame.width, h = frame.height;
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w;
       this.canvas.height = h;
@@ -2076,8 +2077,9 @@ const url = (path, extra = '') => `${new URL(path, api)}?token=${encodeURICompon
 const weatherLayer = new WeatherLayer();
 // The moving picture (WebGL); without it the page shows the minute's still.
 // scale=<0.25..1> draws the sky's flow at that share of the resolution; scale=auto picks it, and on a slower
-// GPU a half-size moving picture, once after the start.
-const living = Living.create(query.get('scale') || 1);
+// GPU a half-size page, once after the start. size=<0.25..1> composes the whole page at that share of the
+// screen's resolution, CSS stretches it: on a weak GPU at 4K each full-size surface costs it much (FLEET-570).
+const living = Living.create(query.get('scale') || 1, number('size', 1));
 if (living) document.body.prepend(living.canvas);
 const state = {
   revs: {}, order: [], wantedId: '', pack: null, frame: null, shown: null, fade: null,
@@ -2225,7 +2227,8 @@ async function compose() {
   }
   state.composing = true;
   try {
-    const frame = await target(Math.round(innerWidth * devicePixelRatio), Math.round(innerHeight * devicePixelRatio));
+    const size = devicePixelRatio * (living ? living.size : 1);
+    const frame = await target(Math.round(innerWidth * size), Math.round(innerHeight * size));
     if (frame) {
       const reading = shownWeather();
       const fx = reading ? SkyModel.effects(reading, FACING) : SkyModel.CALM;
@@ -2268,6 +2271,8 @@ function drawPicture(shown, frame, now) {
   const t = FIXED_MOTION >= 0 ? FIXED_MOTION / 1000 : living.advance(now);
   if (drawn.picture !== shown || drawn.flow !== living.flow || shift(drawn.t, t, frame.width) >= 1) {
     living.render(frame, t, weatherLayer.fx.windDx);
+    // scale=auto halved the page on a slow GPU: compose the frame at the new size.
+    if (Math.round(innerWidth * devicePixelRatio * living.size) !== frame.width) compose();
     drawn.picture = shown;
     drawn.flow = living.flow;
     drawn.t = t;
