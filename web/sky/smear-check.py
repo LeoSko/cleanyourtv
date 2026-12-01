@@ -11,7 +11,7 @@ The rim smear: a near object's dark rim that the pack's depth map puts on the fa
 object moves, and the edge fill stretches it over the snow. Fails if those pixels (dark in the day picture, depth
 under 0.05) are over TORN_MAX of the picture; the pack before the depth fix had 1.45 %.
 
-    tools/sky/.venv/bin/python web/sky/smear-check.py [PACK]
+    tools/sky/.venv/bin/python web/sky/smear-check.py [PACK] [--depth FILE]
 """
 
 import argparse
@@ -30,7 +30,11 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[2]
 ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 ap.add_argument("pack", nargs="?", default="EmperorAntarctica")
-PACK = ap.parse_args().pack
+ap.add_argument(
+    "--depth", help="a local depth.png of the wide set in place of the published one"
+)
+ARGS = ap.parse_args()
+PACK = ARGS.pack
 # living.js PATH, the motion seconds of the check (the camera at both ends of its x swing), and the render size (the wide pack's depth size).
 AX, AY, TX, TY, PHASE = 0.008, 0.004, 47, 71, 1.3
 TIMES = (11.75, 35.25)
@@ -51,12 +55,12 @@ def get(path: str) -> bytes:
         return r.read()
 
 
-def picture(name: str, mode: str) -> np.ndarray:
-    image = Image.open(io.BytesIO(get(f"{PACK}/wide/{name}"))).convert(mode)
+def picture(name: str, mode: str, local: str | None = None) -> np.ndarray:
+    image = Image.open(local or io.BytesIO(get(f"{PACK}/wide/{name}"))).convert(mode)
     return np.asarray(image.resize((W, H), Image.BILINEAR), np.float32) / 255
 
 
-depth, gray = picture("depth.png", "L"), picture("day.jpg", "L")
+depth, gray = picture("depth.png", "L", ARGS.depth), picture("day.jpg", "L")
 amp = np.array([AX, AY * W / H])
 uv = np.stack(np.meshgrid((np.arange(W) + 0.5) / W, (np.arange(H) + 0.5) / H), -1)
 

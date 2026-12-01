@@ -29,10 +29,10 @@ BODY_RAMP = 1.5
 BODY_LIFT = 0.03
 BODY_SPREAD = 0.3
 BODY_MIN_PX = 30
-# The depth model reads the sky as the far wall of the picture (0.11 on EmperorAntarctica): a pixel it puts
-# nearer than SNOW_NEAR is land, where the segmenter's coarse edge reads the rim of a dark wing as sky
-# (FLEET-600).
-SNOW_NEAR = 0.3
+# The depth model reads the sky as one far wall (0.11 on EmperorAntarctica, the median depth under the
+# segmenter's sky): a pixel it puts SNOW_NEAR nearer than that is land, where the segmenter's coarse edge reads
+# the rim of a dark wing or a far head as sky (FLEET-600).
+SNOW_NEAR = 0.04
 
 
 # The quick pack of a new picture runs with no GPU lease (make_packs.quick_pack): its models stay on the CPU.
@@ -63,7 +63,8 @@ def open_sky(sky: np.ndarray, day: Image.Image) -> np.ndarray:
     """The sky mask with only the sky above the first land in each column: the segmenter has no snow, and
     reads a snow field and white fur under the land as sky (FLEET-597). The depth model draws the land's
     edge (FLEET-600)."""
-    land = (sky <= 127) | (relative_depth(day) > SNOW_NEAR)
+    rel = relative_depth(day)
+    land = (sky <= 127) | (rel > np.median(rel[sky > 127]) + SNOW_NEAR)
     # Specks of land in the sky would cut single columns: open the land, and smooth the cut along the row.
     land = (
         cv2.morphologyEx(
