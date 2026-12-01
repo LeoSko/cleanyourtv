@@ -895,10 +895,11 @@ const int STEPS = 10;
 const float STEP = 1.0 / float(STEPS);
 // A depth jump this big between the last miss and the hit (beyond the step itself) is an object's edge, not a
 // slope: the refine would pull the object's rim over the uncovered background and smear it in stripes
-// (FLEET-600). There the ray passed beside the near object, so the pixel shows the background: the last of
+// (FLEET-600). 0.08: the depth map's soft rim, a band of middle depth, read as a slope at 0.15 and left fine
+// dark wisps along a wing. There the ray passed beside the near object, so the pixel shows the background: the last of
 // FINE smaller steps that misses, next to the edge (a whole step would leave teeth of amp * STEP of the width
 // along it, a comb).
-const float EDGE = 0.15;
+const float EDGE = 0.08;
 const int FINE = 8;
 
 // Where the picture point at depth d shows at this pixel.
