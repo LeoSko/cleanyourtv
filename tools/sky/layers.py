@@ -5,7 +5,6 @@ the check that a widened picture's new sides continue it."""
 import cv2
 import numpy as np
 import torch
-from numpy.lib.stride_tricks import sliding_window_view
 from PIL import Image, ImageOps
 from transformers import pipeline
 
@@ -33,6 +32,13 @@ BODY_MIN_PX = 30
 # segmenter's sky): a pixel it puts SNOW_NEAR nearer than that is land, where the segmenter's coarse edge reads
 # the rim of a dark wing or a far head as sky (FLEET-600).
 SNOW_NEAR = 0.04
+# A land pixel within RIM_PX (mask pixels) of the open sky whose colour is within RIM_COLOUR of the sky's
+# colour round it (a Gaussian of RIM_BLUR) is sky: the depth model's edge lies a little outside the land.
+RIM_PX = 6
+RIM_COLOUR = 0.06
+RIM_BLUR = 8
+# Land smaller than this, in mask pixels, is a speck in the sky.
+SPECK_PX = 25
 
 
 # The quick pack of a new picture runs with no GPU lease (make_packs.quick_pack): its models stay on the CPU.
@@ -60,23 +66,40 @@ def sky_mask(day: Image.Image) -> np.ndarray:
 
 
 def open_sky(sky: np.ndarray, day: Image.Image) -> np.ndarray:
-    """The sky mask with only the sky above the first land in each column: the segmenter has no snow, and
-    reads a snow field and white fur under the land as sky (FLEET-597). The depth model draws the land's
-    edge (FLEET-600)."""
+    """The sky mask with only the open sky: the sky the segmenter reads, connected to the picture's top edge
+    through pixels that are not land. The segmenter has no snow and reads a snow field and white fur under
+    the land as sky (FLEET-597); the depth model draws the land's edge (FLEET-600). Sky under a beak stays
+    sky: a cut of each column below its first land turned it into a block of land (FLEET-622)."""
     rel = relative_depth(day)
     land = (sky <= 127) | (rel > np.median(rel[sky > 127]) + SNOW_NEAR)
-    # Specks of land in the sky would cut single columns: open the land, and smooth the cut along the row.
-    land = (
-        cv2.morphologyEx(
-            land.astype(np.uint8), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8)
-        )
-        > 0
+    # Specks of land in the sky would hold back sky: they go. An opening of the land took thin beaks too,
+    # and a beak tip read as sky stayed behind when the head moved (FLEET-622).
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(land.astype(np.uint8), connectivity=8)
+    land = np.isin(labels, [i for i in range(1, count) if stats[i, cv2.CC_STAT_AREA] >= SPECK_PX])
+    colour = (
+        np.asarray(day.convert("RGB").resize(sky.shape[::-1], Image.LANCZOS), np.float32)
+        / 255
     )
-    first = np.where(land.any(axis=0), land.argmax(axis=0), sky.shape[0])
-    first = np.median(sliding_window_view(np.pad(first, 7, mode="edge"), 15), axis=1)
-    return np.where(np.arange(sky.shape[0])[:, None] < first[None, :], sky, 0).astype(
-        np.uint8
-    )
+    land &= ~sky_coloured_rim(land, colour, connected(~land))
+    return np.where(connected(~land), sky, 0).astype(np.uint8)
+
+
+def connected(open_: np.ndarray) -> np.ndarray:
+    """The open pixels connected to the top row through open pixels."""
+    _, labels = cv2.connectedComponents(open_.astype(np.uint8), connectivity=4)
+    return open_ & np.isin(labels, np.unique(labels[0][open_[0]]))
+
+
+def sky_coloured_rim(land: np.ndarray, colour: np.ndarray, sky: np.ndarray) -> np.ndarray:
+    """Land pixels within RIM_PX of the sky that have the colour of the sky near them: the depth model's edge
+    runs a few pixels outside a head. Tinted as land, that ring shows as a pale ghost of the head when the
+    parallax moves the head off it (FLEET-622)."""
+    weight = cv2.GaussianBlur(sky.astype(np.float32), (0, 0), RIM_BLUR)
+    near = cv2.GaussianBlur(colour * sky[..., None], (0, 0), RIM_BLUR) / np.maximum(
+        weight, 1e-3
+    )[..., None]
+    edge = cv2.distanceTransform(land.astype(np.uint8), cv2.DIST_L2, 3) <= RIM_PX
+    return land & edge & (weight > 0.05) & (np.abs(colour - near).max(axis=-1) < RIM_COLOUR)
 
 
 def flat_bodies(depth: np.ndarray, sky: np.ndarray) -> np.ndarray:

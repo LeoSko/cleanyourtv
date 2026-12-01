@@ -77,6 +77,11 @@ void main() {
   // The source point s of this pixel: march from near to far and take the first land that reaches here, so
   // near land covers far land; the step is refined between the last miss and the hit.
   vec2 s = uv;
+  // Where the sky mask is read: s, and at an edge also the last whole step that missed, farther from the
+  // object. The mask's soft rim beside the edge holds part land, so the uncovered sky there took less of the
+  // sunset glow and showed a pale ghost of the object (FLEET-622).
+  vec2 far = uv;
+  bool edge = false;
   float before = 1.0 + STEP, missed = -1.0;
   // No land within this pixel's reach is nearer than top, so the steps above it all miss: start one step
   // before the first that can hit, for the refine.
@@ -92,6 +97,8 @@ void main() {
         s = q;
       } else if (over - missed - STEP > EDGE) {
         s = source(before);
+        far = s;
+        edge = true;
         for (int j = 1; j <= FINE; j++) {
           float e = mix(before, d, float(j) / float(FINE));
           vec2 p = source(e);
@@ -107,6 +114,7 @@ void main() {
     missed = over;
   }
   float open = texture2D(sky, mask(s)).r;
+  if (edge) open = max(open, texture2D(sky, mask(far)).r);
   vec3 color = texture2D(base, s).rgb;
   float k = open > 0.004 ? clear(s) : 0.0;
   // The flow pass drew bottom up (row 0 of a framebuffer is its bottom); the pictures are uploaded top down.
