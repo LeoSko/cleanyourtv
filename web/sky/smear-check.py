@@ -26,9 +26,9 @@ ROOT = Path(__file__).resolve().parents[2]
 ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 ap.add_argument("pack", nargs="?", default="EmperorAntarctica")
 PACK = ap.parse_args().pack
-# living.js PATH, the motion second of the check, and the render size (the wide pack's depth size).
+# living.js PATH, the motion seconds of the check (the camera at both ends of its x swing), and the render size (the wide pack's depth size).
 AX, AY, TX, TY, PHASE = 0.008, 0.004, 47, 71, 1.3
-T = 35.25
+TIMES = (11.75, 35.25)
 W, H = 1920, 540
 
 PROPS = dict(
@@ -52,9 +52,6 @@ def picture(name: str, mode: str) -> np.ndarray:
 
 depth = picture("depth.png", "L")
 amp = np.array([AX, AY * W / H])
-offset = np.array(
-    [math.sin(2 * math.pi * T / TX), math.sin(2 * math.pi * T / TY + PHASE)]
-)
 uv = np.stack(np.meshgrid((np.arange(W) + 0.5) / W, (np.arange(H) + 0.5) / H), -1)
 
 
@@ -69,9 +66,12 @@ def at(image: np.ndarray, p: np.ndarray) -> np.ndarray:
     return top * (1 - fy) + bottom * fy
 
 
-def render(steps: int, edge: float | None) -> np.ndarray:
+def render(steps: int, edge: float | None, t: float) -> np.ndarray:
     """Each pixel's source point in the picture."""
     step = 1 / steps
+    offset = np.array(
+        [math.sin(2 * math.pi * t / TX), math.sin(2 * math.pi * t / TY + PHASE)]
+    )
     source = lambda d: (
         0.5 + (uv - 0.5) * (1 - 2 * amp * d[..., None]) + amp * offset * d[..., None]
     )
@@ -97,12 +97,12 @@ def render(steps: int, edge: float | None) -> np.ndarray:
     return s
 
 
-def stripes(page: str) -> float:
+def stripes(page: str, t: float) -> float:
     """The share of pixels that start a run of three whose source moves less than a third of a pixel along x
     from pixel to pixel: there the run copies one source column, the smear."""
     steps = int(re.search(r"const int STEPS = (\d+);", page).group(1))
     m = re.search(r"const float EDGE = ([\d.]+);", page)
-    s = render(steps, float(m.group(1)) if m else None)
+    s = render(steps, float(m.group(1)) if m else None, t)
     flat = np.abs(np.diff(s[..., 0], axis=1)) * W < 1 / 3
     # Three in a row: a band, not a one-pixel step between two depth levels inside a body.
     return float((flat[:, :-2] & flat[:, 1:-1] & flat[:, 2:]).mean())
@@ -115,9 +115,12 @@ old = subprocess.run(
     text=True,
     check=True,
 ).stdout
-new_energy, old_energy = stripes(served), stripes(old)
 logging.basicConfig(level=logging.INFO, format="%(message)s")
-logging.getLogger("smear-check").info(
-    f"{PACK} at t={T}: smeared pixels {new_energy:.4%} served, {old_energy:.4%} before FLEET-600"
-)
-sys.exit(int(new_energy > old_energy / 2))
+failed = 0
+for t in TIMES:
+    new_energy, old_energy = stripes(served, t), stripes(old, t)
+    logging.getLogger("smear-check").info(
+        f"{PACK} at t={t}: smeared pixels {new_energy:.4%} served, {old_energy:.4%} before FLEET-600"
+    )
+    failed |= new_energy > old_energy / 2
+sys.exit(int(failed))
