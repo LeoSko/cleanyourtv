@@ -27,7 +27,9 @@ def ask_vision(question: str, *images: Image.Image) -> str:
         "model": VISION,
         "stream": False,
         "keep_alive": 0,
-        "options": {"temperature": 0, "num_predict": 8},
+        # without num_ctx the server loaded this model at 131072 tokens: an 18 GB cache on the 16 GB card,
+        # llama-server exited and the answer was HTTP 500 (FLEET-599); two 512 px images need ~2k
+        "options": {"temperature": 0, "num_predict": 8, "num_ctx": 4096},
         "messages": [
             {
                 "role": "user",
