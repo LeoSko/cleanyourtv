@@ -11,6 +11,12 @@ final class MoonDisc {
     static final String ASSET = "moon.jpg";
     /** The albedo where no map loaded. */
     private static final float FLAT = 0.8f;
+    /**
+     * Moonlight adds to the sky's light, as in web/sky (FLEET-412): every pixel is this colour at an opacity of
+     * the albedo times the sunlight gamma-encoded (1 / 2.2), so no part of the disc is darker than the sky
+     * behind it and the unlit part is the sky itself (FLEET-635).
+     */
+    private static final int MOON_RGB = 244 << 16 | 241 << 8 | 230;
 
     private MoonDisc() {
     }
@@ -65,16 +71,10 @@ final class MoonDisc {
                     int v = Math.min(mapSize - 1, (int) Math.floor((0.5 - lat / Math.PI) * mapSize));
                     a = albedo[v * mapSize + u];
                 }
-                double value = a * Math.max(light, earthshine);
-                int alpha = (int) Math.round(255 * cover * Math.min(1, value / 0.25));
-                out[py * size + px] = alpha << 24 | channel(244, value) << 16 | channel(241, value) << 8
-                        | channel(230, value);
+                double glow = a * Math.max(Math.pow(light, 1 / 2.2), earthshine);
+                out[py * size + px] = (int) Math.round(255 * cover * glow) << 24 | MOON_RGB;
             }
         }
         return out;
-    }
-
-    private static int channel(int full, double value) {
-        return (int) Math.round(full * Math.min(1, value));
     }
 }
