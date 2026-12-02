@@ -37,6 +37,9 @@ vec3 flowed(vec2 s, vec3 still) {
   float o = noise(s * vec2(3.0, 2.0));
   float p0 = fract(phase + o), p1 = fract(phase + o + 0.5);
   float w0 = 1.0 - abs(1.0 - 2.0 * p0);
+  // The shift falls to 0 at the side the clouds come from, so no sample leaves the picture: a clamped edge
+  // column drew streaks there (FLEET-631). The edge band stretches, as on Android.
+  v *= min(1.0, (v > 0.0 ? s.x : 1.0 - s.x) / max(abs(v), 1e-4));
   vec2 a = s - vec2(v * p0, 0.0), b = s - vec2(v * p1, 0.0);
   // Only clear sky moves and only clear sky is read: the soft rim of the mask holds land colour.
   float ka = w0 * clear(a), kb = (1.0 - w0) * clear(b);

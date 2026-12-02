@@ -15,6 +15,10 @@ package com.gathin.sky;
 final class SkyMotion {
     /** The erosion of the sky in {@link #flowMask}, in map pixels. */
     static final int ERODE = 3;
+    /** The darkness that keeps the picture still, as a share of the light round it (see {@link #flowMask}). */
+    static final float DARK_LOW = 0.18f;
+    static final float DARK_HIGH = 0.35f;
+    static final float DARK_SPREAD = 4;
     /** The most the motion's clock moves in one frame, in milliseconds: a late frame slows it, never jumps it. */
     static final long MAX_STEP_MS = 100;
 
@@ -168,10 +172,11 @@ final class SkyMotion {
 
     /**
      * The flow mask of a {@code w} x {@code h} sky map and the picture's ARGB pixels at the same size: open sky
-     * eroded by {@link #ERODE} map pixels, smoothstep(0.92, 1), times 1 - smoothstep(10, 25) of the darkness
-     * detail. The darkness is how far max(R, G, B) falls under its blur (three box passes, about a 3 px
-     * Gaussian), spread by 2 pixels: trees, branches and rock are dark in every channel, the blue sky beside a
-     * soft cloud edge is not.
+     * eroded by {@link #ERODE} map pixels and softened, smoothstep(0.92, 1), times 1 - the darkness detail. The
+     * darkness is how far max(R, G, B) falls under its blur, as a share of that blur, smoothstep(DARK_LOW,
+     * DARK_HIGH), blurred and scaled by DARK_SPREAD: a tree or a branch is a fifth or more darker than its
+     * surroundings, the shaded edge of a cloud about a tenth. A box spread of a darkness in levels held still
+     * squares along every cloud's edge while the rest of the cloud flowed (FLEET-631).
      */
     static byte[] flowMask(byte[] sky, int[] rgb, int w, int h) {
         float[] value = new float[w * h];
@@ -181,17 +186,23 @@ final class SkyMotion {
             value[i] = Math.max((c >> 16) & 0xFF, Math.max((c >> 8) & 0xFF, c & 0xFF));
             open[i] = (sky[i] & 0xFF) / 255f;
         }
-        float[] blurred = value;
-        for (int pass = 0; pass < 3; pass++) blurred = spread(blurred, w, h, 2, 0);
+        float[] around = blur(value, w, h, 2);
         float[] dark = new float[w * h];
-        for (int i = 0; i < dark.length; i++) dark[i] = Math.max(0, blurred[i] - value[i]);
-        float[] eroded = spread(open, w, h, ERODE, -1);
-        float[] detail = spread(dark, w, h, 2, 1);
+        for (int i = 0; i < dark.length; i++) {
+            dark[i] = smooth(DARK_LOW, DARK_HIGH, Math.max(0, around[i] - value[i]) / Math.max(around[i], 1));
+        }
+        float[] eroded = blur(spread(open, w, h, ERODE, -1), w, h, 1);
+        float[] detail = blur(dark, w, h, 2);
         byte[] out = new byte[w * h];
         for (int i = 0; i < out.length; i++) {
-            out[i] = (byte) Math.round(255 * smooth(0.92f, 1, eroded[i]) * (1 - smooth(10, 25, detail[i])));
+            out[i] = (byte) Math.round(255 * smooth(0.92f, 1, eroded[i]) * (1 - Math.min(1, DARK_SPREAD * detail[i])));
         }
         return out;
+    }
+
+    /** About a Gaussian of {@code r} pixels: three box means of radius {@code r}. */
+    private static float[] blur(float[] map, int w, int h, int r) {
+        return spread(spread(spread(map, w, h, r, 0), w, h, r, 0), w, h, r, 0);
     }
 
     /**

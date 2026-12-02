@@ -867,6 +867,9 @@ vec3 flowed(vec2 s, vec3 still) {
   float o = noise(s * vec2(3.0, 2.0));
   float p0 = fract(phase + o), p1 = fract(phase + o + 0.5);
   float w0 = 1.0 - abs(1.0 - 2.0 * p0);
+  // The shift falls to 0 at the side the clouds come from, so no sample leaves the picture: a clamped edge
+  // column drew streaks there (FLEET-631). The edge band stretches, as on Android.
+  v *= min(1.0, (v > 0.0 ? s.x : 1.0 - s.x) / max(abs(v), 1e-4));
   vec2 a = s - vec2(v * p0, 0.0), b = s - vec2(v * p1, 0.0);
   // Only clear sky moves and only clear sky is read: the soft rim of the mask holds land colour.
   float ka = w0 * clear(a), kb = (1.0 - w0) * clear(b);
@@ -971,6 +974,9 @@ const FLOW = { speed: 0.0015, period: 10 };
 // The most the motion's clock moves in one frame, in milliseconds: a late frame on a busy GPU slows the motion,
 // it never jumps it.
 const MAX_STEP_MS = 100;
+// The darkness that keeps the picture still, as a share of the light round it: smoothstep from low to high, then
+// spread soft and scaled by spread (a tree's halo stays still too).
+const DARK = { low: 0.18, high: 0.35, spread: 4 };
 
 // The camera offset m(t) at seconds t.
 function path(t) {
@@ -990,16 +996,20 @@ const smooth = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
-// The least (or most) value of a w x h map within rx pixels across and ry down, as two passes, one per axis.
+// The least or most (pick Math.min or Math.max) or the mean (pick null) value of a w x h map within rx pixels
+// across and ry down, edges repeated, as two passes, one per axis.
 function spread(map, w, h, rx, ry, pick) {
   const pass = (from, step, count, lines, lineStep, r) => {
     const out = new Float32Array(from.length);
     for (let line = 0; line < lines; line++) {
       const start = line * lineStep;
       for (let i = 0; i < count; i++) {
-        let v = from[start + i * step];
-        for (let k = Math.max(0, i - r); k <= Math.min(count - 1, i + r); k++) v = pick(v, from[start + k * step]);
-        out[start + i * step] = v;
+        let v = pick ? from[start + i * step] : 0;
+        for (let k = i - r; k <= i + r; k++) {
+          const x = from[start + Math.max(0, Math.min(count - 1, k)) * step];
+          v = pick ? pick(v, x) : v + x;
+        }
+        out[start + i * step] = pick ? v : v / (2 * r + 1);
       }
     }
     return out;
@@ -1007,38 +1017,37 @@ function spread(map, w, h, rx, ry, pick) {
   return pass(pass(map, 1, w, h, w, rx), w, h, w, 1, ry);
 }
 
-// Where the picture may flow, at the size of the sky mask: open sky 3 pixels away from land, and not near
-// anything darker than its surroundings. sky.png counts fog and haze as sky, also with trees in it
-// (FLEET-507); trees, branches and rock are dark in every colour, the blue sky beside a cloud is not.
+// About a Gaussian of r pixels: three box means of radius r.
+const blur = (map, w, h, r) => spread(spread(spread(map, w, h, r, r, null), w, h, r, r, null), w, h, r, r, null);
+
+// Where the picture may flow, at the size of the sky mask: open sky 3 pixels away from land, with a soft edge,
+// and not near anything much darker than its surroundings. sky.png counts fog and haze as sky, also with trees in
+// it (FLEET-507): a tree or a branch is a fifth or more darker than the blur round it in max(R, G, B), the shaded
+// edge of a cloud about a tenth. Box spreads of a darkness in levels held still squares along every cloud's edge
+// while the rest of the cloud flowed (FLEET-631): the darkness is now a share of the light round it, spread soft.
 function flowMask(sky, day) {
   const w = sky.naturalWidth, h = sky.naturalHeight;
-  const read = (image, filter) => {
+  const read = (image) => {
     const { ctx } = layer(w, h);
-    ctx.filter = filter;
     ctx.drawImage(image, 0, 0, w, h);
-    return ctx.getImageData(0, 0, w, h);
+    return ctx.getImageData(0, 0, w, h).data;
   };
-  const open = new Float32Array(w * h);
-  const skyPx = read(sky, 'none').data;
-  for (let i = 0; i < open.length; i++) open[i] = skyPx[i * 4] / 255;
-  // The brightest channel, and the same blurred.
-  const value = layer(w, h);
-  const dayPx = read(day, 'none');
-  const v = new Float32Array(w * h);
+  const skyPx = read(sky), dayPx = read(day);
+  const open = new Float32Array(w * h), v = new Float32Array(w * h);
   for (let i = 0; i < v.length; i++) {
-    const m = Math.max(dayPx.data[i * 4], dayPx.data[i * 4 + 1], dayPx.data[i * 4 + 2]);
-    v[i] = m;
-    dayPx.data.set([m, m, m, 255], i * 4);
+    open[i] = skyPx[i * 4] / 255;
+    v[i] = Math.max(dayPx[i * 4], dayPx[i * 4 + 1], dayPx[i * 4 + 2]);
   }
-  value.ctx.putImageData(dayPx, 0, 0);
-  const blurred = read(value.canvas, 'blur(3px)').data;
+  const around = blur(v, w, h, 2);
   const dark = new Float32Array(w * h);
-  for (let i = 0; i < dark.length; i++) dark[i] = Math.max(0, blurred[i * 4] - v[i]);
-  const eroded = spread(open, w, h, 3, 3, Math.min);
-  const detail = spread(dark, w, h, 2, 2, Math.max);
+  for (let i = 0; i < dark.length; i++) {
+    dark[i] = smooth(DARK.low, DARK.high, Math.max(0, around[i] - v[i]) / Math.max(around[i], 1));
+  }
+  const eroded = blur(spread(open, w, h, 3, 3, Math.min), w, h, 1);
+  const detail = blur(dark, w, h, 2);
   const out = new ImageData(w, h);
   for (let i = 0; i < open.length; i++) {
-    const f = Math.round(255 * smooth(0.92, 1, eroded[i]) * (1 - smooth(10, 25, detail[i])));
+    const f = Math.round(255 * smooth(0.92, 1, eroded[i]) * (1 - Math.min(1, DARK.spread * detail[i])));
     out.data.set([f, f, f, 255], i * 4);
   }
   return out;
@@ -1284,7 +1293,7 @@ class Living {
   }
 }
 
-return { PATH, FLOW, MAX_STEP_MS, path, shift, flowMask, Living };
+return { PATH, FLOW, MAX_STEP_MS, DARK, path, shift, flowMask, Living };
 })();
 
 const m_frame = (() => {

@@ -24,7 +24,7 @@ public class FlowMaskTest {
     public void aDarkTreeInTheFogDoesNotFlow() {
         int[] rgb = new int[W * H];
         Arrays.fill(rgb, 0xFFE0E4E8);
-        for (int v = 4; v < 16; v++) rgb[v * W + 20] = 0xFF283020;
+        for (int v = 4; v < 16; v++) Arrays.fill(rgb, v * W + 19, v * W + 22, 0xFF283020);
         byte[] flow = SkyMotion.flowMask(allSky(), rgb, W, H);
         for (int u = 18; u <= 22; u++) assertEquals("column " + u, 0, at(flow, u, 10));
         assertEquals(255, at(flow, 5, 10));
@@ -54,5 +54,15 @@ public class FlowMaskTest {
         byte[] flow = SkyMotion.flowMask(sky, rgb, W, H);
         assertEquals(0, at(flow, 10, 12));
         assertEquals(255, at(flow, 10, 5));
+    }
+
+    /** FLEET-631: the shaded edge of a cloud, a tenth darker than the sky round it, flows with the rest. */
+    @Test
+    public void theShadedEdgeOfACloudFlows() {
+        int[] rgb = new int[W * H];
+        Arrays.fill(rgb, 0xFFE0C8C0);
+        for (int v = 0; v < H; v++) Arrays.fill(rgb, v * W + 18, v * W + 22, 0xFFC8B4AC);
+        byte[] flow = SkyMotion.flowMask(allSky(), rgb, W, H);
+        for (int u = 0; u < W; u++) assertEquals("column " + u, 255, at(flow, u, 10));
     }
 }

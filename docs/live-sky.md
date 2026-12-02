@@ -180,9 +180,13 @@ screen, clouds overhead move fastest. The speed of a row is `v(y) = V * dir * ma
   phase reads the picture shifted back by `v(y) * p_k * T` and weighs `w_k = 1 - |1 - 2 p_k|` (they sum to 1).
 - `o` is a smooth noise of the position, so the two phases do not swap everywhere at once.
 - Only where the flow mask allows, made once per pack at the size of `sky.png`: open sky 3 mask pixels away
-  from land, and no pixel within 2 pixels of something darker than its blurred surroundings (in max(R,G,B),
-  blur 3 px, fade 10 to 25 of 255). `sky.png` counts fog and haze as sky, also with trees in it; trees,
-  branches and rock are dark in every channel, the blue sky beside a cloud is not.
+  from land, with a 1 px soft edge, times 1 minus the darkness detail. The darkness is how far max(R,G,B)
+  falls under its 2 px blur, as a share of that blur, fade 0.18 to 0.35; it is blurred 2 px and scaled by 4.
+  `sky.png` counts fog and haze as sky, also with trees in it: a tree is a fifth or more darker than its
+  surroundings, the shaded edge of a cloud about a tenth. A darkness in levels with box spreads held still
+  squares along every cloud's edge (FLEET-631).
+- The shift falls to 0 at the side the clouds come from (web) or the edge cell stretches (Android), so no
+  sample leaves the picture.
 
 ### Weather clouds
 
