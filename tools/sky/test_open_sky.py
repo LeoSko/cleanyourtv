@@ -1,4 +1,5 @@
 """Snow is not sky: on a snow picture only the open sky counts (FLEET-597, FLEET-600, FLEET-622).
+No head or beak of a body takes the sky's depth 0 (FLEET-597).
 
 tools/sky/.venv/bin/python -m pytest tools/sky/test_open_sky.py
 """
@@ -91,3 +92,28 @@ def test_sky_coloured_rim_of_the_depth_edge_is_sky(monkeypatch):
 
     assert out[18:20, 18:42].all() and out[25:, 18:20].all() and out[25:, 40:42].all()
     assert not out[21:, 21:39].any()
+
+
+def test_a_head_read_as_sky_keeps_its_depth(monkeypatch):
+    """A head the segmenter half reads as sky keeps the body's depth: the cut below the first land row (its
+    median over 15 columns) left that sky, depth 0 through head and beak, and the head stayed behind (FLEET-597)."""
+    sky = np.full((40, 60), 255, np.uint8)
+    sky[30:] = 0  # the snow field
+    sky[20:, 15:45] = 0  # the body
+    sky[14:20, 28:33] = 0  # a head five columns wide; its top read as sky
+    rel = np.full((40, 60), 0.11, np.float32)
+    rel[30:] = np.linspace(0.5, 0.7, 10)[:, None]
+    rel[20:, 15:45] = 0.8
+    rel[8:20, 28:33] = 0.78
+    depth(monkeypatch, rel)
+    day = picture(
+        (slice(20, None), slice(15, 45)),
+        (slice(8, 20), slice(28, 33)),
+        white=(slice(30, None), slice(0, 15)),
+    )
+
+    open_ = layers.open_sky(sky, day)
+    out = layers.flat_bodies(layers.depth_map(day, open_), open_)
+
+    assert (out[8:, 28:33] > 0).all()
+    assert (out[:8] == 0).all() and (out[:20, :20] == 0).all()
