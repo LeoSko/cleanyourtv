@@ -168,7 +168,8 @@ export class Living {
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     this.textures = {};
-    ['base', 'bodies', 'sky', 'depth', 'moving', 'reach', 'flown'].forEach((name, unit) => {
+    // moon is the eighth texture unit, the most WebGL 1 promises.
+    ['base', 'bodies', 'sky', 'depth', 'moving', 'reach', 'flown', 'moon'].forEach((name, unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       const texture = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -183,10 +184,11 @@ export class Living {
     });
     // A texture the picture never samples still needs a size.
     this.upload('flown', new ImageData(1, 1));
+    this.upload('moon', new ImageData(1, 1));
     const units = (names) => Object.fromEntries(names.map((name) => [name, this.textures[name].unit]));
     this.flowPass = link(gl, FLOW_PASS, SHARED, units(['base', 'moving']));
-    this.picture = link(gl, PICTURE, [...SHARED, 'amp', 'offset', 'split'],
-      units(['base', 'moving', 'bodies', 'sky', 'depth', 'reach', 'flown']));
+    this.picture = link(gl, PICTURE, [...SHARED, 'amp', 'offset', 'split', 'moonAt'],
+      units(['base', 'moving', 'bodies', 'sky', 'depth', 'reach', 'flown', 'moon']));
     // The flow pass draws into the flown texture.
     this.target = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.target);
@@ -198,6 +200,8 @@ export class Living {
     // The page's share of the screen's resolution: the frame is composed at this size.
     this.size = Math.max(0.25, Math.min(1, size));
     this.flownSize = '';
+    // The moon sprite's box in uv: x, y, width, height; width 0 when no moon shows.
+    this.moonAt = [0, 0, 0, 0];
     this.frames = 0;
     this.costs = [];
     this.pack = null;
@@ -253,12 +257,19 @@ export class Living {
     this.upload('reach', reachOf(this.grown, rx, ry));
   }
 
-  // The minute's picture without the bodies, and the bodies (glow, sun, moon, planets) on their own layer.
-  set(frame, base, bodies) {
+  // The minute's picture without the bodies, the bodies (glow, sun, moon halo, planets) on their own layer, and
+  // the moon's full-size sprite {canvas, x, y} or null (SkyBodies.draw).
+  set(frame, base, bodies, moon) {
     this.masks(frame);
     this.reach(frame);
     this.upload('base', base);
     this.upload('bodies', bodies);
+    this.moonAt = [0, 0, 0, 0];
+    if (moon) {
+      this.upload('moon', moon.canvas);
+      const { width, height } = moon.canvas;
+      this.moonAt = [moon.x / frame.width, moon.y / frame.height, width / frame.width, height / frame.height];
+    }
     this.ready = true;
   }
 
@@ -306,6 +317,7 @@ export class Living {
     gl.uniform2f(at.amp, PATH.ax, PATH.ay * frame.width / frame.height);
     gl.uniform2f(at.offset, mx, my);
     gl.uniform1i(at.split, split ? 1 : 0);
+    gl.uniform4fv(at.moonAt, this.moonAt);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     this.measure(start);
     return this.canvas;
