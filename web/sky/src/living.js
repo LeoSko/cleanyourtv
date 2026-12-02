@@ -13,8 +13,8 @@ export const FLOW = { speed: 0.0015, period: 10 };
 // it never jumps it.
 export const MAX_STEP_MS = 100;
 // The darkness that keeps the picture still, as a share of the light round it: smoothstep from low to high, then
-// spread soft and scaled by spread (a tree's halo stays still too).
-export const DARK = { low: 0.18, high: 0.35, spread: 4 };
+// the most within 2 pixels, blurred 1 pixel and scaled by spread (a tree's halo stays still too).
+export const DARK = { low: 0.15, high: 0.3, spread: 2 };
 
 // The camera offset m(t) at seconds t.
 export function path(t) {
@@ -62,7 +62,7 @@ const blur = (map, w, h, r) => spread(spread(spread(map, w, h, r, r, null), w, h
 // and not near anything much darker than its surroundings. sky.png counts fog and haze as sky, also with trees in
 // it (FLEET-507): a tree or a branch is a fifth or more darker than the blur round it in max(R, G, B), the shaded
 // edge of a cloud about a tenth. Box spreads of a darkness in levels held still squares along every cloud's edge
-// while the rest of the cloud flowed (FLEET-631): the darkness is now a share of the light round it, spread soft.
+// while the rest of the cloud flowed (FLEET-631): the darkness is now a share of the light round it, with soft edges.
 export function flowMask(sky, day) {
   const w = sky.naturalWidth, h = sky.naturalHeight;
   const read = (image) => {
@@ -82,7 +82,7 @@ export function flowMask(sky, day) {
     dark[i] = smooth(DARK.low, DARK.high, Math.max(0, around[i] - v[i]) / Math.max(around[i], 1));
   }
   const eroded = blur(spread(open, w, h, 3, 3, Math.min), w, h, 1);
-  const detail = blur(dark, w, h, 2);
+  const detail = blur(spread(dark, w, h, 2, 2, Math.max), w, h, 1);
   const out = new ImageData(w, h);
   for (let i = 0; i < open.length; i++) {
     const f = Math.round(255 * smooth(0.92, 1, eroded[i]) * (1 - Math.min(1, DARK.spread * detail[i])));

@@ -16,9 +16,9 @@ final class SkyMotion {
     /** The erosion of the sky in {@link #flowMask}, in map pixels. */
     static final int ERODE = 3;
     /** The darkness that keeps the picture still, as a share of the light round it (see {@link #flowMask}). */
-    static final float DARK_LOW = 0.18f;
-    static final float DARK_HIGH = 0.35f;
-    static final float DARK_SPREAD = 4;
+    static final float DARK_LOW = 0.15f;
+    static final float DARK_HIGH = 0.3f;
+    static final float DARK_SPREAD = 2;
     /** The most the motion's clock moves in one frame, in milliseconds: a late frame slows it, never jumps it. */
     static final long MAX_STEP_MS = 100;
 
@@ -174,7 +174,7 @@ final class SkyMotion {
      * The flow mask of a {@code w} x {@code h} sky map and the picture's ARGB pixels at the same size: open sky
      * eroded by {@link #ERODE} map pixels and softened, smoothstep(0.92, 1), times 1 - the darkness detail. The
      * darkness is how far max(R, G, B) falls under its blur, as a share of that blur, smoothstep(DARK_LOW,
-     * DARK_HIGH), blurred and scaled by DARK_SPREAD: a tree or a branch is a fifth or more darker than its
+     * DARK_HIGH), the most within 2 pixels, blurred 1 pixel and scaled by DARK_SPREAD: a tree or a branch is a fifth or more darker than its
      * surroundings, the shaded edge of a cloud about a tenth. A box spread of a darkness in levels held still
      * squares along every cloud's edge while the rest of the cloud flowed (FLEET-631).
      */
@@ -192,7 +192,7 @@ final class SkyMotion {
             dark[i] = smooth(DARK_LOW, DARK_HIGH, Math.max(0, around[i] - value[i]) / Math.max(around[i], 1));
         }
         float[] eroded = blur(spread(open, w, h, ERODE, -1), w, h, 1);
-        float[] detail = blur(dark, w, h, 2);
+        float[] detail = blur(spread(dark, w, h, 2, 1), w, h, 1);
         byte[] out = new byte[w * h];
         for (int i = 0; i < out.length; i++) {
             out[i] = (byte) Math.round(255 * smooth(0.92f, 1, eroded[i]) * (1 - Math.min(1, DARK_SPREAD * detail[i])));

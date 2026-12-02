@@ -181,7 +181,8 @@ screen, clouds overhead move fastest. The speed of a row is `v(y) = V * dir * ma
 - `o` is a smooth noise of the position, so the two phases do not swap everywhere at once.
 - Only where the flow mask allows, made once per pack at the size of `sky.png`: open sky 3 mask pixels away
   from land, with a 1 px soft edge, times 1 minus the darkness detail. The darkness is how far max(R,G,B)
-  falls under its 2 px blur, as a share of that blur, fade 0.18 to 0.35; it is blurred 2 px and scaled by 4.
+  falls under its 2 px blur, as a share of that blur, fade 0.15 to 0.30; the most within 2 px, blurred 1 px,
+  scaled by 2.
   `sky.png` counts fog and haze as sky, also with trees in it: a tree is a fifth or more darker than its
   surroundings, the shaded edge of a cloud about a tenth. A darkness in levels with box spreads held still
   squares along every cloud's edge (FLEET-631).
