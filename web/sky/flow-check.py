@@ -48,9 +48,19 @@ def blur(m, r):
 
 
 def maps(pack):
-    sky = np.asarray(Image.open(io.BytesIO(fetch(f"{pack}/wide/sky.png"))).convert("L"), np.float32) / 255
+    sky = (
+        np.asarray(
+            Image.open(io.BytesIO(fetch(f"{pack}/wide/sky.png"))).convert("L"),
+            np.float32,
+        )
+        / 255
+    )
     h, w = sky.shape
-    day = Image.open(io.BytesIO(fetch(f"{pack}/wide/day.jpg"))).convert("RGB").resize((w, h))
+    day = (
+        Image.open(io.BytesIO(fetch(f"{pack}/wide/day.jpg")))
+        .convert("RGB")
+        .resize((w, h))
+    )
     v = np.asarray(day, np.float32).max(-1)
     return sky, v
 
@@ -58,20 +68,32 @@ def maps(pack):
 def old_rule(sky, v):
     dark = np.maximum(0, cv2.GaussianBlur(v, (0, 0), 3) - v)
     eroded = cv2.erode(sky, np.ones((7, 7)))
-    return smooth(0.92, 1, eroded) * (1 - smooth(10, 25, cv2.dilate(dark, np.ones((5, 5)))))
+    return smooth(0.92, 1, eroded) * (
+        1 - smooth(10, 25, cv2.dilate(dark, np.ones((5, 5))))
+    )
 
 
 def served_rule(sky, v, low, high, spread):
     around = blur(v, 2)
     ratio = np.maximum(0, around - v) / np.maximum(around, 1)
     eroded = blur(cv2.erode(sky, np.ones((7, 7)), borderType=cv2.BORDER_REPLICATE), 1)
-    return smooth(0.92, 1, eroded) * (1 - np.minimum(1, spread * blur(cv2.dilate(smooth(low, high, ratio), np.ones((5, 5))), 1))), ratio
+    return smooth(0.92, 1, eroded) * (
+        1
+        - np.minimum(
+            1, spread * blur(cv2.dilate(smooth(low, high, ratio), np.ones((5, 5))), 1)
+        )
+    ), ratio
 
 
 log = logging.getLogger("flow-check")
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 page = fetch("web/index.html").decode()
-low, high, spread = map(float, re.search(r"DARK = \{ low: ([\d.]+), high: ([\d.]+), spread: ([\d.]+) \}", page).groups())
+low, high, spread = map(
+    float,
+    re.search(
+        r"DARK = \{ low: ([\d.]+), high: ([\d.]+), spread: ([\d.]+) \}", page
+    ).groups(),
+)
 log.info(f"served DARK: low {low}, high {high}, spread {spread}")
 
 sky, v = maps("ValettaSunrise")
@@ -79,7 +101,9 @@ open_ = cv2.erode(sky, np.ones((7, 7))) > 0.99
 old_holes = (old_rule(sky, v)[open_] < 0.5).mean()
 new, _ = served_rule(sky, v, low, high, spread)
 new_holes = (new[open_] < 0.5).mean()
-log.info(f"ValettaSunrise open sky held still: before {old_holes:.4f}, served {new_holes:.4f}")
+log.info(
+    f"ValettaSunrise open sky held still: before {old_holes:.4f}, served {new_holes:.4f}"
+)
 
 sky, v = maps("SunsetPoint")
 new, ratio = served_rule(sky, v, low, high, spread)
