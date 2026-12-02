@@ -63,6 +63,11 @@ import java.util.concurrent.Executors;
  * sun, moon, stars and weather after a big move; the last place stays for the next start. With "Download new
  * wallpaper only via Wi-Fi" (Settings, on by default) no picture or pack downloads on mobile data.
  *
+ * The sky moves with the home screen (FLEET-573): it stands slightly enlarged at rest, shrinks to the screen's size
+ * as the launcher zooms out (the shade, the app drawer, the overview), and slides gently between home screen pages
+ * inside that margin, so no edge ever shows. Android has no public call for the system's wallpaper dimming, so the
+ * sky does not dim itself. On the lock screen alone the sky stays still and has no Xiaomi band.
+ *
  * Nothing runs while the wallpaper is hidden: the minute tick, the frames and the downloads all stop
  * in {@link Engine#onVisibilityChanged} and catch up when it shows again.
  */
@@ -130,6 +135,12 @@ public class SkyWallpaper extends WallpaperService {
         private int barHeight;
         /** The frame for the colors is drawn at this share of the surface size. */
         private static final float SAMPLE = 1 / 8f;
+        /** The sky's extra size at rest: the margin for the zoom-out and the page parallax. */
+        private static final float REST = 0.05f;
+        /** The launcher's zoom-out, 0 at rest to 1 fully zoomed out (Android 11+). */
+        private float zoom;
+        /** The home screen's page, 0 at the left to 1 at the right; 0.5 without pages. */
+        private float pageX = 0.5f;
 
         @Override
         public void onCreate(SurfaceHolder holder) {
@@ -214,6 +225,39 @@ public class SkyWallpaper extends WallpaperService {
             return super.onCommand(action, x, y, z, extras, resultRequested);
         }
 
+        @Override
+        public void onZoomChanged(float zoomOut) {
+            if (zoomOut == zoom) return;
+            zoom = zoomOut;
+            redraw();
+        }
+
+        @Override
+        public void onOffsetsChanged(float xOffset, float yOffset, float xOffsetStep, float yOffsetStep,
+                                     int xPixelOffset, int yPixelOffset) {
+            float x = xOffsetStep > 0 ? xOffset : 0.5f;
+            if (x == pageX) return;
+            pageX = x;
+            redraw();
+        }
+
+        @Override
+        public void onWallpaperFlagsChanged(int which) {
+            redraw();
+        }
+
+        /** One frame soon: a burst of zoom or page steps draws once. */
+        private void redraw() {
+            main.removeCallbacks(frame);
+            main.post(frame);
+        }
+
+        /** The lock screen alone (Android 14+): one engine for both screens also has the home screen's flag. */
+        private boolean lockOnly() {
+            return Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+                    && (getWallpaperFlags() & WallpaperManager.FLAG_SYSTEM) == 0;
+        }
+
         private void onFrame(boolean on) {
             if (on && !live) newPicture = true;
             live = on;
@@ -257,7 +301,7 @@ public class SkyWallpaper extends WallpaperService {
             newPicture = false;
             colors = next;
             notifyColorsChanged();
-            report(hints(next));
+            if (!isPreview()) report(hints(next), lockOnly() ? WallpaperManager.FLAG_LOCK : WallpaperManager.FLAG_SYSTEM);
         }
 
         /**
@@ -265,10 +309,10 @@ public class SkyWallpaper extends WallpaperService {
          * bridge's picture request: nginx logs it, so a phone that still draws dark icons shows where the
          * colors stop (FLEET-573). The bridge ignores the extra fields.
          */
-        private void report(int sent) {
+        private void report(int sent, int which) {
             main.postDelayed(() -> worker.execute(() -> {
                 WallpaperColors kept = WallpaperManager.getInstance(SkyWallpaper.this)
-                        .getWallpaperColors(WallpaperManager.FLAG_SYSTEM);
+                        .getWallpaperColors(which);
                 String url = getString(R.string.bridge_url) + "/api/tv/device/sky/current?token="
                         + getString(R.string.bridge_token) + "&from=skywall&v=" + BuildConfig.VERSION_NAME
                         + "&sdk=" + Build.VERSION.SDK_INT + "&sent=" + sent
@@ -304,9 +348,17 @@ public class SkyWallpaper extends WallpaperService {
             Canvas canvas = holder.lockHardwareCanvas();
             if (canvas == null) return;
             try {
+                boolean lock = lockOnly();
+                int saved = canvas.save();
+                if (!lock) {
+                    float scale = 1 + REST * (1 - zoom);
+                    canvas.translate((0.5f - pageX) * (scale - 1) * width, 0);
+                    canvas.scale(scale, scale, width / 2f, height / 2f);
+                }
                 if (live) controller.renderer().draw(canvas, SystemClock.uptimeMillis());
                 else drawPlain(canvas);
-                drawBar(canvas);
+                canvas.restoreToCount(saved);
+                if (!lock) drawBar(canvas);
             } finally {
                 holder.unlockCanvasAndPost(canvas);
             }
