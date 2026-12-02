@@ -1,6 +1,5 @@
 package com.gathin.skywall;
 
-import android.Manifest;
 import android.app.WallpaperColors;
 import android.app.WallpaperManager;
 import android.content.BroadcastReceiver;
@@ -9,7 +8,6 @@ import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
@@ -17,8 +15,6 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
-import android.location.Location;
-import android.location.LocationManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -30,8 +26,6 @@ import android.view.SurfaceHolder;
 
 import com.gathin.sky.Bing;
 import com.gathin.sky.Bitmaps;
-import com.gathin.sky.Net;
-import com.gathin.sky.OpenMeteo;
 import com.gathin.sky.SkyController;
 import com.gathin.sky.SkyModel;
 
@@ -82,7 +76,6 @@ public class SkyWallpaper extends WallpaperService {
         private static final String TAG = "SkyWallpaper";
         private static final long MINUTE_MS = 60_000L;
         private static final long CHECK_MS = 60 * 60_000L;
-        private static final long LOCATE_MS = 60 * 60_000L;
         private static final long DOUBLE_TAP_MS = 400;
 
         private final Handler main = new Handler(Looper.getMainLooper());
@@ -94,7 +87,7 @@ public class SkyWallpaper extends WallpaperService {
             public void run() {
                 if (controller != null) controller.update();
                 checkPicture();
-                locate();
+                if (phonePlace != null) phonePlace.locate();
                 drawFrame();
                 updateColors();
                 main.postDelayed(this, MINUTE_MS);
@@ -102,9 +95,8 @@ public class SkyWallpaper extends WallpaperService {
         };
         private final File file = new File(getFilesDir(), "picture.jpg");
         private final SharedPreferences preferences = getSharedPreferences("picture", Context.MODE_PRIVATE);
-        /** The last place the phone gave, "latitude,longitude". */
-        private final SharedPreferences place = getSharedPreferences("place", Context.MODE_PRIVATE);
         private SkyController controller;
+        private PhonePlace phonePlace;
         private Bitmap plain;
         private int width;
         private int height;
@@ -112,9 +104,8 @@ public class SkyWallpaper extends WallpaperService {
         private boolean live;
         private boolean checking;
         private long lastCheck;
-        private long lastLocate;
         private long lastTap;
-        private WallpaperColors colors;
+        private final SkyColors colors = new SkyColors(SkyWallpaper.this, main, worker);
         private final BroadcastReceiver debug = new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {
@@ -123,8 +114,6 @@ public class SkyWallpaper extends WallpaperService {
         };
         /** A new picture: the theme may take its colors. Between pictures only the icons' shade can change. */
         private boolean newPicture = true;
-        /** The share of the screen's height, from the top, under the status bar and the shade's header. */
-        private static final float TOP = 0.12f;
         /**
          * A light band under the status bar, on Xiaomi phones only. HyperOS 4 draws black status bar icons over
          * any live wallpaper, whatever its colors say, so the icons need a light ground (FLEET-573). The colors
@@ -151,12 +140,7 @@ public class SkyWallpaper extends WallpaperService {
                     getString(R.string.bridge_token), this::onFrame);
             if (controller != null) {
                 controller.downloads(() -> Settings.downloadsAllowed(SkyWallpaper.this));
-                String at = place.getString("at", "");
-                try {
-                    if (!at.isEmpty()) controller.place(OpenMeteo.latLon(at)[0], OpenMeteo.latLon(at)[1]);
-                } catch (IOException e) {
-                    Log.w(TAG, "saved place: " + e);
-                }
+                phonePlace = new PhonePlace(SkyWallpaper.this, controller);
                 controller.picture(Bing.id(preferences.getString("urlbase", "")));
             }
             if (controller != null && (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
@@ -267,77 +251,24 @@ public class SkyWallpaper extends WallpaperService {
 
         @Override
         public WallpaperColors onComputeColors() {
-            return colors;
+            return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 ? colors.current() : null;
         }
 
-        /**
-         * The colors of the frame on screen. The system hears of them on a new picture or when the icons' shade
-         * flips (sunset, a cloud over the top): a new theme color recolors every app, so not once a minute.
-         */
+        /** The colors of the frame on screen, from a small copy of it. */
         private void updateColors() {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1 || width == 0 || (!live && plain == null)) return;
-            int w = Math.max(1, Math.round(width * SAMPLE));
-            int h = Math.max(1, Math.round(height * SAMPLE));
-            Bitmap sample = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Bitmap sample = Bitmap.createBitmap(Math.max(1, Math.round(width * SAMPLE)),
+                    Math.max(1, Math.round(height * SAMPLE)), Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(sample);
             canvas.scale(SAMPLE, SAMPLE);
             if (live) controller.renderer().draw(canvas, SystemClock.uptimeMillis());
             else drawPlain(canvas);
-            Bitmap top = Bitmap.createBitmap(sample, 0, 0, w, Math.max(1, Math.round(h * TOP)));
-            WallpaperColors topColors = WallpaperColors.fromBitmap(top);
-            WallpaperColors next = topColors;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                WallpaperColors whole = WallpaperColors.fromBitmap(sample);
-                next = new WallpaperColors(whole.getPrimaryColor(), whole.getSecondaryColor(),
-                        whole.getTertiaryColor(), clear(topColors.getColorHints()));
-            }
-            top.recycle();
+            boolean changed = colors.update(sample, newPicture);
             sample.recycle();
-            if (colors != null && !newPicture && hints(colors) == hints(next)) return;
-            if (colors != null && !newPicture) {
-                next = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? new WallpaperColors(colors.getPrimaryColor(),
-                        colors.getSecondaryColor(), colors.getTertiaryColor(), next.getColorHints()) : next;
-            }
+            if (!changed) return;
             newPicture = false;
-            colors = next;
             notifyColorsChanged();
-            if (!isPreview()) report(hints(next), lockOnly() ? WallpaperManager.FLAG_LOCK : WallpaperManager.FLAG_SYSTEM);
-        }
-
-        /**
-         * The hints sent and, 5 s later, the hints the system keeps for the home screen, as a query on the
-         * bridge's picture request: nginx logs it, so a phone that still draws dark icons shows where the
-         * colors stop (FLEET-573). The bridge ignores the extra fields.
-         */
-        private void report(int sent, int which) {
-            main.postDelayed(() -> worker.execute(() -> {
-                WallpaperColors kept = WallpaperManager.getInstance(SkyWallpaper.this)
-                        .getWallpaperColors(which);
-                String url = getString(R.string.bridge_url) + "/api/tv/device/sky/current?token="
-                        + getString(R.string.bridge_token) + "&from=skywall&v=" + BuildConfig.VERSION_NAME
-                        + "&sdk=" + Build.VERSION.SDK_INT + "&sent=" + sent
-                        + "&kept=" + (kept == null ? "none" : String.valueOf(hints(kept)))
-                        + "&primary=" + (kept == null ? "none" : Integer.toHexString(kept.getPrimaryColor().toArgb()));
-                try {
-                    Net.get(url);
-                } catch (IOException e) {
-                    Log.w(TAG, "colors report: " + e);
-                }
-            }), 5_000);
-        }
-
-        /**
-         * One clear answer for the icons: dark text on a light top, else a dark theme. A mid-grey top gave
-         * neither, and HyperOS 4 then drew black icons on the night sky (FLEET-573).
-         */
-        private int clear(int hints) {
-            int keep = hints & ~(WallpaperColors.HINT_SUPPORTS_DARK_TEXT | WallpaperColors.HINT_SUPPORTS_DARK_THEME);
-            return keep | ((hints & WallpaperColors.HINT_SUPPORTS_DARK_TEXT) != 0
-                    ? WallpaperColors.HINT_SUPPORTS_DARK_TEXT : WallpaperColors.HINT_SUPPORTS_DARK_THEME);
-        }
-
-        private int hints(WallpaperColors c) {
-            return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? c.getColorHints() : 0;
+            if (!isPreview()) colors.report(lockOnly() ? WallpaperManager.FLAG_LOCK : WallpaperManager.FLAG_SYSTEM);
         }
 
         /** One frame: the live sky when its frame is ready, else the plain picture; then the next one if it moves. */
@@ -415,38 +346,6 @@ public class SkyWallpaper extends WallpaperService {
                 String fresh = urlbase;
                 main.post(() -> pictureChecked(fresh));
             });
-        }
-
-        /** At most once an hour while visible: the newest location any provider holds, then a fresh coarse one. */
-        private void locate() {
-            long now = System.currentTimeMillis();
-            if (controller == null || now - lastLocate < LOCATE_MS || checkSelfPermission(
-                    Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return;
-            lastLocate = now;
-            LocationManager locations = getSystemService(LocationManager.class);
-            try {
-                Location best = null;
-                for (String provider : locations.getProviders(true)) {
-                    Location known = locations.getLastKnownLocation(provider);
-                    if (known != null && (best == null || known.getTime() > best.getTime())) best = known;
-                }
-                located(best);
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
-                for (String provider : locations.getProviders(true)) {
-                    if (LocationManager.PASSIVE_PROVIDER.equals(provider)) continue;
-                    locations.getCurrentLocation(provider, null, getMainExecutor(), this::located);
-                    return;
-                }
-            } catch (SecurityException e) {
-                Log.w(TAG, "location: " + e);
-            }
-        }
-
-        /** A place from the phone: saved for the next start, and the sky's after a big move. */
-        private void located(Location at) {
-            if (at == null || controller == null) return;
-            place.edit().putString("at", at.getLatitude() + "," + at.getLongitude()).apply();
-            controller.place(at.getLatitude(), at.getLongitude());
         }
 
         private void pictureChecked(String urlbase) {
