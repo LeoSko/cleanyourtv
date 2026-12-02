@@ -107,17 +107,24 @@ export class SkyFrame {
     ellipse(ctx, { x: far, y: y - 9 * s, rx: 110 * s, ry: 8 * s }, Twilight.BELT, glow.belt * 0.4);
   }
 
-  // The bodies on the half-size layer, cut by the sky mask, then stretched over the frame. living (optional)
-  // takes the picture before the bodies and the uncut bodies layer, to move the picture under them.
+  // The bodies on the half-size layer, cut by the sky mask, then stretched over the frame; the moon's disc at
+  // full size over them. living (optional) takes the picture before the bodies and the uncut bodies layer and
+  // moon, to move the picture under them.
   drawBodies(ctx, place, light, fx, living) {
     const o = this.half();
     this.drawGlow(o, light.sun, light.glow);
-    SkyBodies.draw(o, this.projection, place, fx, SunRays.clearAtSun(light.shine));
-    if (living) living.set(this, ctx.canvas, this.overlay.canvas);
+    const moon = SkyBodies.draw(o, this.projection, place, fx, SunRays.clearAtSun(light.shine));
+    if (living) living.set(this, ctx.canvas, this.overlay.canvas, moon);
     o.globalCompositeOperation = 'destination-in';
     this.sky.draw(o, this.width, this.height);
     o.globalCompositeOperation = 'source-over';
     ctx.drawImage(this.overlay.canvas, 0, 0, this.width, this.height);
+    if (!moon) return;
+    const m = moon.canvas.getContext('2d');
+    m.setTransform(1, 0, 0, 1, -moon.x, -moon.y);
+    m.globalCompositeOperation = 'destination-in';
+    this.sky.draw(m, this.width, this.height);
+    ctx.drawImage(moon.canvas, moon.x, moon.y);
   }
 
   // The frame at millis into the buffer not on screen: {canvas, stars, sun, glow, blend}.

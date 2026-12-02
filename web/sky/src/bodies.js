@@ -92,9 +92,9 @@ const moonMap = (() => {
 // Moonlight adds to the sky's light: each pixel is the moon's colour at an opacity that grows with its light,
 // so no part of the disc is darker than the sky behind it, and the unlit part is the sky itself (FLEET-412).
 // The opacity is the albedo times the sunlight gamma-encoded (1 / 2.2), as the eye sees it: a linear ramp hid
-// the dimmer lit part near the terminator, and a gibbous moon looked like a half moon.
+// the dimmer lit part near the terminator, and a gibbous moon looked like a half moon. alpha scales the whole disc.
 const MOON_RGB = [244, 241, 230];
-function moonDisc(r, lit, limbAngle, northAngle, earthshine) {
+function moonDisc(r, lit, limbAngle, northAngle, earthshine, alpha) {
   const size = Math.ceil(2 * r) + 2, c = size / 2;
   const { canvas, ctx } = layer(size, size);
   const image = ctx.createImageData(size, size);
@@ -123,44 +123,44 @@ function moonDisc(r, lit, limbAngle, northAngle, earthshine) {
       const glow = albedo * Math.max(Math.pow(light, 1 / 2.2), earthshine);
       const i = (py * size + px) * 4;
       image.data.set(MOON_RGB, i);
-      image.data[i + 3] = 255 * cover * glow;
+      image.data[i + 3] = 255 * cover * glow * alpha;
     }
   }
   ctx.putImageData(image, 0, 0);
   return canvas;
 }
 
-// sky: {place: {jd, lat, lon}, sunEq, sunAlt, through}.
+// sky: {place: {jd, lat, lon}, sunEq, sunAlt, through}. Draws the moon's halo on ctx and returns the disc as a
+// full-size sprite {canvas, x, y} (its top-left on whole surface pixels), or null when the moon does not show:
+// on the half-size bodies layer the 18 px disc lost the map (FLEET-636).
 function drawMoon(ctx, p, sky) {
   const { jd, lat, lon } = sky.place;
   const moonEq = Ephemeris.moon(jd);
   const moon = Ephemeris.topocentric(Ephemeris.horizontal(moonEq, jd, lat, lon), moonEq);
   // About three times the real 0.26 degree, so the maria still show at 1080p (FLEET-370).
   const r = 8 * unit(p);
-  if (!p.shows(moon, r)) return;
+  if (!p.shows(moon, r)) return null;
   // A pale disc in the daylight, full strength once the sun is down.
   const alpha = (sky.sunAlt > 0 ? 0.55 : 1) * sky.through;
   const x = p.x(moon.az), y = p.y(moon.alt);
   const lit = Ephemeris.illumination(moonEq, sky.sunEq);
   disc(ctx, x, y, r * 3, radial(ctx, x, y, r * 3, 0xdde4f0, [[0, 0.2 * lit * alpha], [1, 0]]));
   const earthshine = sky.sunAlt < -6 ? 0.08 * Math.max(0, 1 - lit / 0.3) : 0;
-  const moonImage = moonDisc(r, lit, Ephemeris.brightLimbOnScreen(moonEq, sky.sunEq, jd, lat, lon),
-    Ephemeris.moonOnScreen(0, moonEq, jd, lat, lon), earthshine);
-  ctx.globalAlpha = alpha;
-  ctx.drawImage(moonImage, x - moonImage.width / 2, y - moonImage.height / 2);
-  ctx.globalAlpha = 1;
+  const canvas = moonDisc(r, lit, Ephemeris.brightLimbOnScreen(moonEq, sky.sunEq, jd, lat, lon),
+    Ephemeris.moonOnScreen(0, moonEq, jd, lat, lon), earthshine, alpha);
+  return { canvas, x: Math.round(x - canvas.width / 2), y: Math.round(y - canvas.height / 2) };
 }
 
 // Sun, moon and planets in surface coordinates; place is {jd, lat, lon}. The caller masks by the sky.
-// sunClear: the open sky over the sun in the picture (SunRays.clearAtSun).
+// sunClear: the open sky over the sun in the picture (SunRays.clearAtSun). Returns the moon's sprite (drawMoon).
 export function draw(ctx, p, place, fx, sunClear) {
-  if (fx.overcast) return;
+  if (fx.overcast) return null;
   const { jd, lat, lon } = place;
   const through = 1 - fx.clouds * 0.7;
   const sunEq = Ephemeris.sun(jd);
   const sun = Ephemeris.horizontal(sunEq, jd, lat, lon);
   if (sun.alt > -1) drawSun(ctx, p, sun, 1 - fx.clouds * SUN_CLOUD_DIM, sunClear);
-  drawMoon(ctx, p, { place, sunEq, sunAlt: sun.alt, through });
+  const moon = drawMoon(ctx, p, { place, sunEq, sunAlt: sun.alt, through });
   const limit = SkyModel.limitingMagnitude(sun.alt);
   Planets.at(jd).forEach((planet, i) => {
     const at = Ephemeris.horizontal(planet.place, jd, lat, lon);
@@ -168,6 +168,7 @@ export function draw(ctx, p, place, fx, sunClear) {
     if (alpha <= 0 || !p.shows(at, 0)) return;
     disc(ctx, p.x(at.az), p.y(at.alt), pointRadius(planet.magnitude) * unit(p), SkyModel.rgba(PLANET_COLORS[i], alpha));
   });
+  return moon;
 }
 
 // The stars above the land this minute: [{x, y, r, color, alpha, phase}], alpha weighted by the sky mask.

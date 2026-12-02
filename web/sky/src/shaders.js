@@ -58,8 +58,10 @@ void main() {
 
 // The picture: the camera's parallax, the flowed sky (here, or from the flow pass when split) and the bodies.
 export const PICTURE = `${COMMON}
-uniform sampler2D bodies, sky, depth, reach, flown;
+uniform sampler2D bodies, sky, depth, reach, flown, moon;
 uniform vec2 amp, offset;
+// The moon's full-size sprite over the half-size bodies layer: its box in uv, width 0 when no moon shows.
+uniform vec4 moonAt;
 uniform bool split;
 
 const int STEPS = 10;
@@ -123,5 +125,10 @@ void main() {
   // The flow pass drew bottom up (row 0 of a framebuffer is its bottom); the pictures are uploaded top down.
   if (k > 0.0) color = mix(color, split ? texture2D(flown, vec2(s.x, 1.0 - s.y)).rgb : flowed(s, color), k);
   vec4 lit = texture2D(bodies, uv);
+  vec2 m = (uv - moonAt.xy) / max(moonAt.zw, 1e-6);
+  if (moonAt.z > 0.0 && m == clamp(m, 0.0, 1.0)) {
+    vec4 disc = texture2D(moon, m);
+    lit = disc + lit * (1.0 - disc.a);
+  }
   gl_FragColor = vec4(color * (1.0 - lit.a * open) + lit.rgb * open, 1.0);
 }`;

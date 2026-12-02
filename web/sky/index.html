@@ -526,9 +526,9 @@ const moonMap = (() => {
 // Moonlight adds to the sky's light: each pixel is the moon's colour at an opacity that grows with its light,
 // so no part of the disc is darker than the sky behind it, and the unlit part is the sky itself (FLEET-412).
 // The opacity is the albedo times the sunlight gamma-encoded (1 / 2.2), as the eye sees it: a linear ramp hid
-// the dimmer lit part near the terminator, and a gibbous moon looked like a half moon.
+// the dimmer lit part near the terminator, and a gibbous moon looked like a half moon. alpha scales the whole disc.
 const MOON_RGB = [244, 241, 230];
-function moonDisc(r, lit, limbAngle, northAngle, earthshine) {
+function moonDisc(r, lit, limbAngle, northAngle, earthshine, alpha) {
   const size = Math.ceil(2 * r) + 2, c = size / 2;
   const { canvas, ctx } = layer(size, size);
   const image = ctx.createImageData(size, size);
@@ -557,44 +557,44 @@ function moonDisc(r, lit, limbAngle, northAngle, earthshine) {
       const glow = albedo * Math.max(Math.pow(light, 1 / 2.2), earthshine);
       const i = (py * size + px) * 4;
       image.data.set(MOON_RGB, i);
-      image.data[i + 3] = 255 * cover * glow;
+      image.data[i + 3] = 255 * cover * glow * alpha;
     }
   }
   ctx.putImageData(image, 0, 0);
   return canvas;
 }
 
-// sky: {place: {jd, lat, lon}, sunEq, sunAlt, through}.
+// sky: {place: {jd, lat, lon}, sunEq, sunAlt, through}. Draws the moon's halo on ctx and returns the disc as a
+// full-size sprite {canvas, x, y} (its top-left on whole surface pixels), or null when the moon does not show:
+// on the half-size bodies layer the 18 px disc lost the map (FLEET-636).
 function drawMoon(ctx, p, sky) {
   const { jd, lat, lon } = sky.place;
   const moonEq = Ephemeris.moon(jd);
   const moon = Ephemeris.topocentric(Ephemeris.horizontal(moonEq, jd, lat, lon), moonEq);
   // About three times the real 0.26 degree, so the maria still show at 1080p (FLEET-370).
   const r = 8 * unit(p);
-  if (!p.shows(moon, r)) return;
+  if (!p.shows(moon, r)) return null;
   // A pale disc in the daylight, full strength once the sun is down.
   const alpha = (sky.sunAlt > 0 ? 0.55 : 1) * sky.through;
   const x = p.x(moon.az), y = p.y(moon.alt);
   const lit = Ephemeris.illumination(moonEq, sky.sunEq);
   disc(ctx, x, y, r * 3, radial(ctx, x, y, r * 3, 0xdde4f0, [[0, 0.2 * lit * alpha], [1, 0]]));
   const earthshine = sky.sunAlt < -6 ? 0.08 * Math.max(0, 1 - lit / 0.3) : 0;
-  const moonImage = moonDisc(r, lit, Ephemeris.brightLimbOnScreen(moonEq, sky.sunEq, jd, lat, lon),
-    Ephemeris.moonOnScreen(0, moonEq, jd, lat, lon), earthshine);
-  ctx.globalAlpha = alpha;
-  ctx.drawImage(moonImage, x - moonImage.width / 2, y - moonImage.height / 2);
-  ctx.globalAlpha = 1;
+  const canvas = moonDisc(r, lit, Ephemeris.brightLimbOnScreen(moonEq, sky.sunEq, jd, lat, lon),
+    Ephemeris.moonOnScreen(0, moonEq, jd, lat, lon), earthshine, alpha);
+  return { canvas, x: Math.round(x - canvas.width / 2), y: Math.round(y - canvas.height / 2) };
 }
 
 // Sun, moon and planets in surface coordinates; place is {jd, lat, lon}. The caller masks by the sky.
-// sunClear: the open sky over the sun in the picture (SunRays.clearAtSun).
+// sunClear: the open sky over the sun in the picture (SunRays.clearAtSun). Returns the moon's sprite (drawMoon).
 function draw(ctx, p, place, fx, sunClear) {
-  if (fx.overcast) return;
+  if (fx.overcast) return null;
   const { jd, lat, lon } = place;
   const through = 1 - fx.clouds * 0.7;
   const sunEq = Ephemeris.sun(jd);
   const sun = Ephemeris.horizontal(sunEq, jd, lat, lon);
   if (sun.alt > -1) drawSun(ctx, p, sun, 1 - fx.clouds * SUN_CLOUD_DIM, sunClear);
-  drawMoon(ctx, p, { place, sunEq, sunAlt: sun.alt, through });
+  const moon = drawMoon(ctx, p, { place, sunEq, sunAlt: sun.alt, through });
   const limit = SkyModel.limitingMagnitude(sun.alt);
   Planets.at(jd).forEach((planet, i) => {
     const at = Ephemeris.horizontal(planet.place, jd, lat, lon);
@@ -602,6 +602,7 @@ function draw(ctx, p, place, fx, sunClear) {
     if (alpha <= 0 || !p.shows(at, 0)) return;
     disc(ctx, p.x(at.az), p.y(at.alt), pointRadius(planet.magnitude) * unit(p), SkyModel.rgba(PLANET_COLORS[i], alpha));
   });
+  return moon;
 }
 
 // The stars above the land this minute: [{x, y, r, color, alpha, phase}], alpha weighted by the sky mask.
@@ -888,8 +889,10 @@ void main() {
 
 // The picture: the camera's parallax, the flowed sky (here, or from the flow pass when split) and the bodies.
 const PICTURE = `${COMMON}
-uniform sampler2D bodies, sky, depth, reach, flown;
+uniform sampler2D bodies, sky, depth, reach, flown, moon;
 uniform vec2 amp, offset;
+// The moon's full-size sprite over the half-size bodies layer: its box in uv, width 0 when no moon shows.
+uniform vec4 moonAt;
 uniform bool split;
 
 const int STEPS = 10;
@@ -953,6 +956,11 @@ void main() {
   // The flow pass drew bottom up (row 0 of a framebuffer is its bottom); the pictures are uploaded top down.
   if (k > 0.0) color = mix(color, split ? texture2D(flown, vec2(s.x, 1.0 - s.y)).rgb : flowed(s, color), k);
   vec4 lit = texture2D(bodies, uv);
+  vec2 m = (uv - moonAt.xy) / max(moonAt.zw, 1e-6);
+  if (moonAt.z > 0.0 && m == clamp(m, 0.0, 1.0)) {
+    vec4 disc = texture2D(moon, m);
+    lit = disc + lit * (1.0 - disc.a);
+  }
   gl_FragColor = vec4(color * (1.0 - lit.a * open) + lit.rgb * open, 1.0);
 }`;
 
@@ -1130,7 +1138,8 @@ class Living {
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     this.textures = {};
-    ['base', 'bodies', 'sky', 'depth', 'moving', 'reach', 'flown'].forEach((name, unit) => {
+    // moon is the eighth texture unit, the most WebGL 1 promises.
+    ['base', 'bodies', 'sky', 'depth', 'moving', 'reach', 'flown', 'moon'].forEach((name, unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       const texture = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -1145,10 +1154,11 @@ class Living {
     });
     // A texture the picture never samples still needs a size.
     this.upload('flown', new ImageData(1, 1));
+    this.upload('moon', new ImageData(1, 1));
     const units = (names) => Object.fromEntries(names.map((name) => [name, this.textures[name].unit]));
     this.flowPass = link(gl, FLOW_PASS, SHARED, units(['base', 'moving']));
-    this.picture = link(gl, PICTURE, [...SHARED, 'amp', 'offset', 'split'],
-      units(['base', 'moving', 'bodies', 'sky', 'depth', 'reach', 'flown']));
+    this.picture = link(gl, PICTURE, [...SHARED, 'amp', 'offset', 'split', 'moonAt'],
+      units(['base', 'moving', 'bodies', 'sky', 'depth', 'reach', 'flown', 'moon']));
     // The flow pass draws into the flown texture.
     this.target = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.target);
@@ -1160,6 +1170,8 @@ class Living {
     // The page's share of the screen's resolution: the frame is composed at this size.
     this.size = Math.max(0.25, Math.min(1, size));
     this.flownSize = '';
+    // The moon sprite's box in uv: x, y, width, height; width 0 when no moon shows.
+    this.moonAt = [0, 0, 0, 0];
     this.frames = 0;
     this.costs = [];
     this.pack = null;
@@ -1215,12 +1227,19 @@ class Living {
     this.upload('reach', reachOf(this.grown, rx, ry));
   }
 
-  // The minute's picture without the bodies, and the bodies (glow, sun, moon, planets) on their own layer.
-  set(frame, base, bodies) {
+  // The minute's picture without the bodies, the bodies (glow, sun, moon halo, planets) on their own layer, and
+  // the moon's full-size sprite {canvas, x, y} or null (SkyBodies.draw).
+  set(frame, base, bodies, moon) {
     this.masks(frame);
     this.reach(frame);
     this.upload('base', base);
     this.upload('bodies', bodies);
+    this.moonAt = [0, 0, 0, 0];
+    if (moon) {
+      this.upload('moon', moon.canvas);
+      const { width, height } = moon.canvas;
+      this.moonAt = [moon.x / frame.width, moon.y / frame.height, width / frame.width, height / frame.height];
+    }
     this.ready = true;
   }
 
@@ -1268,6 +1287,7 @@ class Living {
     gl.uniform2f(at.amp, PATH.ax, PATH.ay * frame.width / frame.height);
     gl.uniform2f(at.offset, mx, my);
     gl.uniform1i(at.split, split ? 1 : 0);
+    gl.uniform4fv(at.moonAt, this.moonAt);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     this.measure(start);
     return this.canvas;
@@ -1406,17 +1426,24 @@ class SkyFrame {
     ellipse(ctx, { x: far, y: y - 9 * s, rx: 110 * s, ry: 8 * s }, Twilight.BELT, glow.belt * 0.4);
   }
 
-  // The bodies on the half-size layer, cut by the sky mask, then stretched over the frame. living (optional)
-  // takes the picture before the bodies and the uncut bodies layer, to move the picture under them.
+  // The bodies on the half-size layer, cut by the sky mask, then stretched over the frame; the moon's disc at
+  // full size over them. living (optional) takes the picture before the bodies and the uncut bodies layer and
+  // moon, to move the picture under them.
   drawBodies(ctx, place, light, fx, living) {
     const o = this.half();
     this.drawGlow(o, light.sun, light.glow);
-    SkyBodies.draw(o, this.projection, place, fx, SunRays.clearAtSun(light.shine));
-    if (living) living.set(this, ctx.canvas, this.overlay.canvas);
+    const moon = SkyBodies.draw(o, this.projection, place, fx, SunRays.clearAtSun(light.shine));
+    if (living) living.set(this, ctx.canvas, this.overlay.canvas, moon);
     o.globalCompositeOperation = 'destination-in';
     this.sky.draw(o, this.width, this.height);
     o.globalCompositeOperation = 'source-over';
     ctx.drawImage(this.overlay.canvas, 0, 0, this.width, this.height);
+    if (!moon) return;
+    const m = moon.canvas.getContext('2d');
+    m.setTransform(1, 0, 0, 1, -moon.x, -moon.y);
+    m.globalCompositeOperation = 'destination-in';
+    this.sky.draw(m, this.width, this.height);
+    ctx.drawImage(moon.canvas, moon.x, moon.y);
   }
 
   // The frame at millis into the buffer not on screen: {canvas, stars, sun, glow, blend}.
