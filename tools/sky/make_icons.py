@@ -267,6 +267,12 @@ def main():
     ]
     if not todo:
         return
+    # On demand (one pack named) goes ahead like a new picture of the day; the timer's runs wait their turn.
+    lease = [
+        *make_packs.LEASE[:2],
+        make_packs.NEW_PICTURE_PRIO if args.pack else make_packs.LEASE[2],
+        *make_packs.LEASE[3:],
+    ]
     if free_mib() < FREE_MIB:
         log.info(
             "%d MiB of VRAM free, under %d: the logos wait for the next run",
@@ -278,7 +284,7 @@ def main():
         [
             make_packs.GPU,
             "acquire",
-            *make_packs.LEASE,
+            *lease,
             "--wait",
             str(make_packs.GPU_WAIT_S),
         ],
