@@ -76,7 +76,7 @@ def edge(url, name, mode):
 
 # A live page on a desktop of its own (CreateDesktop): headless Edge runs the frames but its GPU work does not show
 # in the counter, and a headed window on the owner's desktop shows on the taskbar. Then the 3D engine load of its
-# gpu-process: the sum over its engines, 10 samples of 2 s after 20 s to settle; each sample also counts the Edge
+# gpu-process: the sum over its engines, the median of 10 samples of 2 s after 20 s to settle; each sample also counts the Edge
 # windows of this run on the owner's desktop, which must stay 0.
 GPU_RUN = r"""
 Add-Type @'
@@ -112,12 +112,12 @@ $s = 1..{samples} | ForEach-Object {
   ((Get-Counter "\GPU Engine(pid_$($p)_*engtype_3D)\Utilization Percentage" -SampleInterval 2 -MaxSamples 1).CounterSamples |
     Measure-Object CookedValue -Sum).Sum
 }
-'{0:N2} {1:N2} {2}' -f ($s | Measure-Object -Average).Average, ($s | Measure-Object -Maximum).Maximum, $shown
+'{0:N2} {1:N2} {2}' -f ($s | Sort-Object)[[int][math]::Floor($s.Count / 2)], ($s | Measure-Object -Maximum).Maximum, $shown
 """
 
 
 def gpu_load(url, name, width, settle=20, samples=10):
-    """Average and peak 3D % of a live page on the hidden desktop, and how many of its windows showed."""
+    """Median and peak 3D % of a live page on the hidden desktop, and how many of its windows showed."""
     profile = DIR / f"profile-{name}"
     shutil.rmtree(profile, ignore_errors=True)
     args = [

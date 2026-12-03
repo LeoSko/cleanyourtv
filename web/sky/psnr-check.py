@@ -239,12 +239,13 @@ def sky_crop(old, new, horizon, path):
 def gpu_runs(server, opts, token):
     """The live 3D load of OLD and NEW at each --sizes value."""
     WEATHER["current"].update(weather_code=2, cloud_cover_low=30, wind_speed_10m=25)
-    # The work PC's span; one case with sun and clouds, facing west.
+    # The work PC's span; case A (sun and clouds, facing west) at its fixed time, so each run draws the same sky.
     q = {
         "token": token,
         "facing": 270,
         "scale": opts.scale,
         "pack": CASES[0][1],
+        "time": CASES[0][2],
         "code": 2,
         "clouds": 30,
     }
@@ -261,7 +262,7 @@ def gpu_runs(server, opts, token):
             print(
                 f"size={size} {build.upper()} ({rev}) frames&width {server.beats}: "
                 + (
-                    f"3D {load[0]:.2f}% avg, {load[1]:.2f}% max, windows shown {load[2]:.0f}"
+                    f"3D {load[0]:.2f}% median, {load[1]:.2f}% max, windows shown {load[2]:.0f}"
                     if load
                     else "no gpu-process found"
                 )
