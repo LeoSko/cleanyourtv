@@ -6,8 +6,10 @@ dash.seapy.org once and is kept, so both builds draw the same pack bytes. Both p
 performance.now (the motion's clock stays at 0, OLD has no motion=) and the same fixed weather reading.
 Each case renders OLD and NEW at 3840x2160 with the same ?time=&pack=; the gate is full-frame RGB PSNR. The
 reduced-resolution path (ticket item C, scale/size under 1) only makes stills for the owner.
+--gpu runs both builds live instead (real clock, installed home-pc URL) and prints the 3D load of each page's
+Edge gpu-process, with the same counter as the Lively measurement.
 
-    tools/sky/.venv/bin/python web/sky/psnr-check.py [--old REV] [--new REV] [--out DIR]
+    tools/sky/.venv/bin/python web/sky/psnr-check.py [--old REV] [--new REV] [--out DIR] [--gpu]
 """
 
 import argparse
@@ -20,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -78,7 +81,11 @@ document.getElementById('out').textContent = 'renderer=' + (x ? gl.getParameter(
 </script></body>"""
 
 
-def page(rev):
+# Live runs count the page's frames: a page that draws nothing also loads no GPU.
+BEAT = "<script>let n = 0; (function f() { n++; requestAnimationFrame(f); })(); setInterval(() => fetch('/beat?' + n), 5000);</script>"
+
+
+def page(rev, freeze=True):
     html = subprocess.run(
         ["git", "-C", str(ROOT), "show", f"{rev}:web/sky/index.html"],
         check=True,
@@ -91,7 +98,7 @@ def page(rev):
         html,
         count=1,
     )
-    return html.replace("<head>", "<head>" + FREEZE, 1).encode()
+    return html.replace("<head>", "<head>" + (FREEZE if freeze else BEAT), 1).encode()
 
 
 class Server(http.server.ThreadingHTTPServer):
@@ -99,7 +106,7 @@ class Server(http.server.ThreadingHTTPServer):
 
     def __init__(self, pages):
         super().__init__(("0.0.0.0", PORT), Handler)
-        self.pages, self.cache, self.lock = pages, {}, threading.Lock()
+        self.pages, self.cache, self.lock, self.beats = pages, {}, threading.Lock(), 0
 
     def handle_error(self, request, client_address):
         # Edge drops its connections when it takes the screenshot.
@@ -134,6 +141,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path
+        if path.startswith("/beat?"):
+            self.server.beats = int(path[6:])
+            return self.send("text/plain", b"")
         if path.startswith("/weather"):
             return self.send("application/json", json.dumps(WEATHER).encode())
         if path.startswith("/probe.html"):
@@ -207,6 +217,36 @@ def edge(url, name, mode):
     a = np.asarray(Image.open(shot).convert("RGB"))
     shot.unlink()
     return a
+
+
+# 3D engine load of one headless Edge's gpu-process: the sum over its engines, avg of 10 samples of 2 s.
+GPU_LOAD = (
+    "$p = (Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | Where-Object { $_.CommandLine -match "
+    "'profile-{name}' -and $_.CommandLine -match 'type=gpu-process' }).ProcessId; "
+    "$s = 1..10 | ForEach-Object { ((Get-Counter \"\\GPU Engine(pid_$($p)_*engtype_3D)\\Utilization Percentage\" "
+    "-SampleInterval 2 -MaxSamples 1).CounterSamples | Measure-Object CookedValue -Sum).Sum }; "
+    "'{0:N1} {1:N1}' -f ($s | Measure-Object -Average).Average, ($s | Measure-Object -Maximum).Maximum"
+)
+
+
+def gpu_load(url, name):
+    """Average and peak 3D % of a live page after 20 s to settle, then 10 samples of 2 s."""
+    profile = DIR / f"profile-{name}"
+    shutil.rmtree(profile, ignore_errors=True)
+    # A headed window off-screen: headless Edge runs the frames but its GPU work does not show in the counter.
+    args = [EDGE, "--no-first-run", "--ignore-gpu-blocklist", "--disable-backgrounding-occluded-windows",
+            "--disable-renderer-backgrounding", "--window-position=20000,20000", f"--window-size={W},{H}",
+            f"--user-data-dir={WIN_DIR}\\profile-{name}", f"--app={url}"]
+    proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        time.sleep(20)
+        out = subprocess.run(["powershell.exe", "-NoProfile", "-Command", GPU_LOAD.replace("{name}", name)],
+                             check=False, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout.split()
+    finally:
+        proc.kill()
+        stop_edge()
+        shutil.rmtree(profile, ignore_errors=True)
+    return [float(v.replace(",", "")) for v in out[:2]] if len(out) >= 2 else None
 
 
 def still(url, name):
@@ -292,6 +332,7 @@ def main():
     ap.add_argument("--old", default="8ca2a589^")
     ap.add_argument("--new", default="HEAD")
     ap.add_argument("--out", default=str(Path.home() / ".cache/yt-seapy/evidence"))
+    ap.add_argument("--gpu", action="store_true", help="live GPU load of both builds instead of the stills")
     opts = ap.parse_args()
     # A worktree has no local.properties (git ignores it): the main checkout's then.
     props = next(
@@ -307,7 +348,7 @@ def main():
     out = Path(opts.out)
     out.mkdir(parents=True, exist_ok=True)
     DIR.mkdir(parents=True, exist_ok=True)
-    server = Server({"old": page(opts.old), "new": page(opts.new)})
+    server = Server({"old": page(opts.old, not opts.gpu), "new": page(opts.new, not opts.gpu)})
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         probe = edge(f"http://{HOST}:{PORT}/probe.html", "probe", "dom")
@@ -332,6 +373,19 @@ def main():
             )
             return f"http://{HOST}:{PORT}/{build}/api/tv/device/sky/web/index.html?{q}"
 
+        if opts.gpu:
+            WEATHER["current"].update(weather_code=2, cloud_cover_low=30, wind_speed_10m=25)
+            # The installed home-pc page: facing=270, scale=auto, size=1; one case with sun and clouds.
+            q = {"token": token, "facing": 270, "scale": "auto", "size": 1, "pack": CASES[0][1], "code": 2, "clouds": 30}
+            for rnd in (1, 2):
+                for build in ("old", "new"):
+                    live = f"http://{HOST}:{PORT}/{build}/api/tv/device/sky/web/index.html?{urllib.parse.urlencode(q)}"
+                    server.beats = 0
+                    load = gpu_load(live, f"gpu-{build}")
+                    print(f"frames drawn {server.beats}; ", end="")
+                    print(f"GPU round {rnd} {build.upper()} ({opts.old if build == 'old' else opts.new}): "
+                          + (f"3D {load[0]:.1f}% avg, {load[1]:.1f}% max" if load else "no gpu-process found"))
+            return
         failed = False
         a1, a2 = (still(url("new", *CASES[0][1:]), f"noise{i}") for i in (1, 2))
         print(f"noise floor (NEW case A twice): {psnr(a1, a2):.1f} dB")
