@@ -232,7 +232,8 @@ The projector's Home tiles show each app's logo drawn again for the picture that
 1. Home sends its apps and their own icons (256 px PNG) to `POST /api/tv/device/apps` when the list of
    apps changes. tg-intel keeps them in `data/tv/apps/`.
 2. `tools/sky/make_icons.py` draws each logo with P-H3-Image: Picture 1 is the app's icon on white,
-   Picture 2 is the pack's day picture. The white ground is cut away (only ground joined to the border).
+   Picture 2 is the pack's day picture. The logo is a die-cut sticker (thick white, then thin dark
+   outline), so it stands out from the picture (owner pick, 2026-12-03). The white ground is cut away (only ground joined to the border).
    A seed with no clean cut-out gives way to the next of 3.
 3. The set goes to `data/tv/sky/icons/<pack>/`: `<package>.png`, `index.json` {package: icon hash} for
    the launcher, and `drawn.json` {package: app icon hash} for the next run.

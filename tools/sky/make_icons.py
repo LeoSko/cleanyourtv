@@ -3,7 +3,8 @@
 
 The launcher posts its apps with their own icons to the bridge (tg-intel data/tv/apps). For each pack, the
 shown one first, P-H3-Image redraws every app's logo (Picture 1) from the materials, light and colours of
-the pack's day picture (Picture 2) on a flat white ground; the ground is cut away and the set goes to
+the pack's day picture (Picture 2) as a die-cut sticker (a white then a thin dark outline) on a flat
+white ground; the ground is cut away and the set goes to
 data/tv/sky/icons/<pack>/ with index.json {package: hash}. The launcher shows the set of the pack on screen.
 
 Run on the home PC:
@@ -35,12 +36,11 @@ TV = REMOTE.rsplit("/", 1)[0]
 log = logging.getLogger("make_icons")
 PROMPT = (
     "Edit <Picture 1>. Redraw the app logo of Picture 1 as a new app icon that belongs to the scene of"
-    " <Picture 2>: make its symbol from the materials, textures, light and colours of that scene, as one"
-    " crafted object. Keep the symbol's shape clearly recognisable, and any letters of the logo as they are."
-    " Keep the logo's own colours as bright, saturated accents and give the object strong light and"
-    " contrast, so it stands out clearly in front of Picture 2 and does not blend into it."
-    " One centred object that fills most of the square, on a plain flat pure white background, with no"
-    " shadow, no frame, no border, no added text and no scenery around it."
+    " <Picture 2>. Keep the symbol's shape clearly recognisable, and any letters of the logo as they are."
+    " Make the symbol from the materials of the scene with the logo's own bright colours, simple bold shapes,"
+    " and a thick clean white outline around the whole object like a die-cut sticker, then a thin dark"
+    " outline, so it stands out from Picture 2. One centred object on a plain flat pure white background,"
+    " no shadow, no added text."
 )
 # A change of the prompt draws every set again: drawn.json keeps the app icon's hash with this one.
 STYLE = hashlib.sha256(PROMPT.encode()).hexdigest()[:8]
