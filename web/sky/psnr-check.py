@@ -234,7 +234,8 @@ def gpu_load(url, name):
     profile = DIR / f"profile-{name}"
     shutil.rmtree(profile, ignore_errors=True)
     # A headed window off-screen: headless Edge runs the frames but its GPU work does not show in the counter.
-    args = [EDGE, "--no-first-run", "--ignore-gpu-blocklist", "--disable-backgrounding-occluded-windows",
+    # InPrivate: a new profile would sign in to the Windows account and show Edge's sync notice.
+    args = [EDGE, "--inprivate", "--no-first-run", "--ignore-gpu-blocklist", "--disable-backgrounding-occluded-windows",
             "--disable-renderer-backgrounding", "--window-position=20000,20000", f"--window-size={W},{H}",
             f"--user-data-dir={WIN_DIR}\\profile-{name}", f"--app={url}"]
     proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
