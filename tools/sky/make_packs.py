@@ -37,7 +37,8 @@ WORK = Path(os.getenv("SKY_WORK_DIR", Path.home() / ".cache/cleanyourtv-sky"))
 # model and the vision model before it. A new picture of the day goes ahead of the kizforge batch
 # (priority 4): behind it, the day's picture waited 7 hours, and the screens kept the day before (FLEET-487).
 GPU = os.getenv("GPU_BROKER", str(Path.home() / ".local/bin/gpu"))
-LEASE = ["sky", "--prio", "6", "--mib", "14000"]
+# --idle: ComfyUI's 25 GB of RAM stutters the desktop too, so a run waits until the owner is away 10 min (FLEET-704).
+LEASE = ["sky", "--prio", "6", "--mib", "14000", "--idle", "10"]
 NEW_PICTURE_PRIO = "4"
 FULL = (3840, 2160)
 # Two 4K screens side by side (the PCs): the wide pack in <pid>/wide.
