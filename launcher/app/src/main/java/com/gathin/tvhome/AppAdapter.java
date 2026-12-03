@@ -90,7 +90,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         this.hidden = new HashSet<>(cfg.hiddenApps);
         this.appLabels = cfg.appLabels;
         File dir = Config.dir(ctx);
-        this.images = new TileImages(ctx, dir, cfg.tileArt);
+        this.images = new TileImages(ctx, dir, cfg.tileArt, this::redrawArt);
         this.animations = cfg.animations;
         this.advancedEffects = cfg.animations && cfg.advancedEffects;
         this.showHomeSettings = cfg.showHomeSettingsShortcut;
@@ -184,6 +184,13 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         }
         items.clear();
         items.addAll(fresh);
+        notifyDataSetChanged();
+        images.tilesLoaded(items);
+    }
+
+    /** The background's drawn logos arrived: each tile takes its new art. */
+    private void redrawArt() {
+        for (TileEntry e : items) if (e.art != null) e.art = images.art(e.pkg, e.icon);
         notifyDataSetChanged();
     }
 

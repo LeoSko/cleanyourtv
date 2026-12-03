@@ -168,10 +168,12 @@ class Comfy:
         megapixels: float,
         size: tuple[int, int] | None = None,
         out: tuple[int, int] | None = None,
+        refs: tuple[str, ...] = (),
     ) -> bytes:
         """Runs one edit and returns the PNG bytes; with size, AI-upscaled to exactly that size. With out,
-        the edit paints a picture of that size, else of the input's."""
-        return self._run(graph(uploaded, prompt, seed, megapixels, size, out))
+        the edit paints a picture of that size, else of the input's. refs: uploaded pictures the prompt names
+        <Picture 2>, <Picture 3>, ..."""
+        return self._run(graph(uploaded, prompt, seed, megapixels, size, out, refs))
 
     def upscale(self, uploaded: str, size: tuple[int, int]) -> bytes:
         """The uploaded picture AI-upscaled to exactly size, as PNG bytes; no edit."""
@@ -252,6 +254,7 @@ def graph(
     megapixels: float,
     size: tuple[int, int] | None = None,
     out: tuple[int, int] | None = None,
+    refs: tuple[str, ...] = (),
 ) -> dict:
     """The workflow of p-h3-image_edit.json without the prompt upsampler, in ComfyUI's API format.
 
@@ -302,6 +305,9 @@ def graph(
         },
         "save": save_node(["decode", 0]),
     }
+    for n, ref in enumerate(refs, start=2):
+        nodes[f"ref{n}"] = {"class_type": "LoadImage", "inputs": {"image": ref}}
+        nodes["cond"]["inputs"][f"images.image_{n}"] = [f"ref{n}", 0]
     if size:
         nodes |= upscale_nodes(["decode", 0], size)
         nodes["save"] = save_node(["fit", 0])

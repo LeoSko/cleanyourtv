@@ -29,15 +29,24 @@ final class TileArt extends Drawable {
     /** How far, as an RGB distance, a pixel may be from the plate's colour and still count as plate. */
     private static final int PLATE = 48;
 
+    /** The theme's grey icon: deep to key to near white. */
+    static final int THEME = 0;
+    /** An app's own icon cut out: deep to key, so a flat light logo does not glare white. */
+    static final int OWN = 1;
+    /** A logo the home PC drew for this background: its own colours, darkened on a dark picture. */
+    static final int DRAWN = 2;
+
     private final Bitmap source;
+    private final int kind;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final RectF place = new RectF();
     private Bitmap tinted;
     private int key;
     private int deep;
 
-    TileArt(Bitmap source, Palette palette) {
+    TileArt(Bitmap source, Palette palette, int kind) {
         this.source = source;
+        this.kind = kind;
         setPalette(palette);
     }
 
@@ -49,7 +58,8 @@ final class TileArt extends Drawable {
         int[] px = new int[w * h];
         source.getPixels(px, 0, w, 0, 0, w, h);
         if (tinted == null) tinted = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        tinted.setPixels(tint(px, key, deep), 0, w, 0, 0, w, h);
+        float dark = Math.max(0f, DARK - palette.luminance());
+        tinted.setPixels(kind == DRAWN ? dim(px, deep, dark) : tint(px, key, deep, kind == THEME), 0, w, 0, 0, w, h);
         invalidateSelf();
     }
 
@@ -184,9 +194,10 @@ final class TileArt extends Drawable {
 
     /**
      * A gradient map of the ARGB {@code px}: each pixel's light, stretched over the icon's own dark-to-light
-     * range, goes from {@code deep} to {@code key} and in its brightest part on to near white; alpha is kept.
+     * range, goes from {@code deep} to {@code key} and, with {@code glare}, in its brightest part on to near
+     * white; alpha is kept.
      */
-    static int[] tint(int[] px, int key, int deep) {
+    static int[] tint(int[] px, int key, int deep, boolean glare) {
         int[] count = new int[256];
         int seen = 0;
         for (int c : px) {
@@ -202,9 +213,17 @@ final class TileArt extends Drawable {
         for (int i = 0; i < px.length; i++) {
             // A flat one-colour logo has no light range to spread: it takes the key colour.
             float t = flat ? 0.7f : Math.max(0f, Math.min(1f, (light(px[i]) - lo) / (float) (hi - lo)));
-            int rgb = t < 0.7f ? mix(deep, key, t / 0.7f) : mix(key, white, (t - 0.7f) / 0.3f);
+            int rgb = !glare ? mix(deep, key, Math.min(1f, t / 0.7f))
+                    : t < 0.7f ? mix(deep, key, t / 0.7f) : mix(key, white, (t - 0.7f) / 0.3f);
             out[i] = (px[i] & 0xFF000000) | (rgb & 0xFFFFFF);
         }
+        return out;
+    }
+
+    /** The ARGB {@code px} moved toward {@code deep} by {@code t}; alpha is kept. */
+    static int[] dim(int[] px, int deep, float t) {
+        int[] out = new int[px.length];
+        for (int i = 0; i < px.length; i++) out[i] = (px[i] & 0xFF000000) | (mix(px[i], deep, t) & 0xFFFFFF);
         return out;
     }
 

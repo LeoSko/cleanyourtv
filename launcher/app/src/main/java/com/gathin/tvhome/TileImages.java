@@ -17,10 +17,11 @@ import android.util.DisplayMetrics;
 import com.gathin.sky.Palette;
 
 import java.io.File;
+import java.util.List;
 
 /**
  * What a tile shows: the app's banner (a theme's banners/&lt;package&gt;.png first), or with the theme's
- * tile_art the theme's icon, or the app's own one cut out, in the background's colours (TileArt), and the app colour for the glow behind it.
+ * tile_art the logo the home PC drew for the background (PackIcons), the theme's icon, or the app's own one cut out, in the background's colours (TileArt), and the app colour for the glow behind it.
  */
 final class TileImages {
     /** The tiles' colours before Home hears the background's: the last ones, kept over a restart. */
@@ -32,15 +33,17 @@ final class TileImages {
     private final boolean art;
     private final SharedPreferences preferences;
     private Palette palette;
+    private final PackIcons drawn;
 
     /** {@code themeDir}: the pushed theme's folder, with banners/ and icons/; null without one. */
-    TileImages(Context ctx, File themeDir, boolean art) {
+    TileImages(Context ctx, File themeDir, boolean art, Runnable drawnChanged) {
         this.ctx = ctx;
         this.bannerDir = themeDir != null ? new File(themeDir, "banners") : null;
         this.iconDir = themeDir != null ? new File(themeDir, "icons") : null;
         this.art = art;
         preferences = ctx.getSharedPreferences("tile_art", Context.MODE_PRIVATE);
         palette = new Palette(preferences.getInt("key", FIRST.key), preferences.getInt("deep", FIRST.deep));
+        drawn = art ? new PackIcons(ctx, drawnChanged) : null;
     }
 
     /** The tile's banner: the theme's picture, else the app's own; null for an app without a wide one. */
@@ -52,14 +55,25 @@ final class TileImages {
     /** The drawn tile for the app {@code pkg}, from the theme's icon or its own {@code icon}; null when the theme keeps the banners. */
     TileArt art(String pkg, Drawable icon) {
         if (!art) return null;
-        Bitmap own = themeImage(iconDir, pkg);
-        return new TileArt(own != null ? own : TileArt.cutOut(icon), palette);
+        Bitmap logo = drawn.icon(pkg);
+        if (logo != null) return new TileArt(logo, palette, TileArt.DRAWN);
+        Bitmap theme = themeImage(iconDir, pkg);
+        return theme != null ? new TileArt(theme, palette, TileArt.THEME) : new TileArt(TileArt.cutOut(icon), palette, TileArt.OWN);
+    }
+
+    /** The tiles were rebuilt: the apps go to the home PC when they changed, and the drawn logos are looked at. */
+    void tilesLoaded(List<TileEntry> tiles) {
+        if (drawn == null) return;
+        drawn.report(tiles);
+        drawn.check();
     }
 
     /** The background's colours for the drawn tiles; false when they look the same as before. */
     boolean setPalette(Palette fresh) {
         if (!art || fresh == null || fresh.near(palette)) return false;
         palette = fresh;
+        // A new background brings a new palette: its drawn logos may be ready.
+        drawn.check();
         preferences.edit().putInt("key", fresh.key).putInt("deep", fresh.deep).apply();
         return true;
     }

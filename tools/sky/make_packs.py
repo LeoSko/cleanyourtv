@@ -26,6 +26,7 @@ from PIL import Image, ImageFilter, ImageOps
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import comfy
 import layers
+import make_icons
 from bing import pictures, source_image
 from edits import SUNLESS, TRIES, best_edit
 from publish import upload
@@ -384,6 +385,7 @@ def main():
         return
     if gpu_yield():
         return
+    listed = make_icons.apps(WORK / ".apps")
     with comfy.Comfy() as server:
         for pid, image in images.items():
             pack = make(pid, image, daylight[pid], server)
@@ -399,6 +401,9 @@ def main():
             if not args.no_upload:
                 print(f"{pid}: published rev {upload(pack, list(bing))}", flush=True)
                 shutil.rmtree(QUICK / pid, ignore_errors=True)
+                # The apps' logos in the new picture's style (FLEET-501).
+                drawn = make_icons.draw(server, pid, pack / "day.jpg", listed, WORK / ".apps", gpu_yield)
+                print(f"{pid}: {drawn} app logos drawn", flush=True)
 
 
 if __name__ == "__main__":

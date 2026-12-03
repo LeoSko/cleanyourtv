@@ -224,3 +224,23 @@ weather layers, the star twinkle and the motion (see Motion) animate on top, and
 2. For each new picture: four edits with P-H3-Image (w4a8, ComfyUI), the sky mask, the depth map, and the
    alignment of each variant onto the original.
 3. Upload the pack to contabo.
+
+## App icons
+
+The projector's Home tiles show each app's logo drawn again for the picture that shows (FLEET-501).
+
+1. Home sends its apps and their own icons (256 px PNG) to `POST /api/tv/device/apps` when the list of
+   apps changes. tg-intel keeps them in `data/tv/apps/`.
+2. `tools/sky/make_icons.py` draws each logo with P-H3-Image: Picture 1 is the app's icon on white,
+   Picture 2 is the pack's day picture. The white ground is cut away (only ground joined to the border).
+   A seed with no clean cut-out gives way to the next of 3.
+3. The set goes to `data/tv/sky/icons/<pack>/`: `<package>.png`, `index.json` {package: icon hash} for
+   the launcher, and `drawn.json` {package: app icon hash} for the next run.
+4. When it runs:
+   - `make_packs.py` draws the set of each new pack after it publishes the pack.
+   - The `sky-icons` timer (every 20 min) draws new apps and packs with no set, the shown pack first.
+   - On demand: `make_icons.py --pack <id> --force` draws a pack's set again.
+5. Home (`PackIcons`) reads the shown pack from `files/sky/shared.txt`, and looks at its `index.json` on
+   each tile reload and palette change, at most every 10 min. A drawn logo keeps its own colours and
+   darkens on a dark picture. Without one, a tile shows the theme's icon, or the app's own icon cut out,
+   in the background's colours.
