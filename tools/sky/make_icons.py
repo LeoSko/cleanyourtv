@@ -39,8 +39,9 @@ PROMPT = (
     " <Picture 2>. Keep the symbol's shape clearly recognisable, and any letters of the logo as they are."
     " Make the symbol from the materials of the scene with the logo's own bright colours, simple bold shapes,"
     " and a thick clean white outline around the whole object like a die-cut sticker, then a thin dark"
-    " outline, so it stands out from Picture 2. One centred object on a plain flat pure white background,"
-    " no shadow, no added text."
+    " outline, so it stands out from Picture 2. Draw only the symbol: no square tile, plate or piece of the"
+    " scene behind it; the white background shows around it and through any hole or ring of it. One centred"
+    " object on a plain flat pure white background, no shadow, no added text."
 )
 # A change of the prompt draws every set again: drawn.json keeps the app icon's hash with this one.
 STYLE = hashlib.sha256(PROMPT.encode()).hexdigest()[:8]
@@ -55,6 +56,12 @@ SEEDS = (11, 23, 37)
 FREE_MIB = 12000
 # The white ground: a border pixel this far (RGB distance) from white is part of the logo.
 GROUND = 40
+# White inside the logo, round and at least this share of the picture, is the ground seen through a ring (FLEET-686).
+HOLE = 0.03
+ROUND = 0.7
+# A logo that fills this share of its box, or has an opaque edge on 3 sides, is a square of scenery (FLEET-686).
+FILL = 0.8
+EDGE = 0.55
 
 
 def free_mib() -> int:
@@ -133,7 +140,9 @@ def cut_out(png: bytes) -> Image.Image | None:
         return None
     _count, labels = cv2.connectedComponents(ground.astype(np.uint8), connectivity=4)
     border = set(np.unique(labels[edge & ground])) - {0}
-    clear = np.isin(labels, list(border))
+    clear = np.isin(labels, list(border)) | holes(
+        ground & ~np.isin(labels, list(border))
+    )
     alpha = np.where(clear, 0, 255).astype(np.uint8)
     # A soft rim: the ground's light fades the edge in over about a pixel and a half.
     alpha = np.asarray(
@@ -160,7 +169,43 @@ def cut_out(png: bytes) -> Image.Image | None:
     )
     image = image.crop(box)
     image.thumbnail((SIDE, SIDE), Image.LANCZOS)
-    return image
+    return None if flaws(image) else image
+
+
+def holes(white: np.ndarray) -> np.ndarray:
+    """The parts of the mask that are round blobs of at least HOLE of the picture: a ring's ground, not logo detail."""
+    out = np.zeros_like(white)
+    contours, _ = cv2.findContours(
+        white.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+    )
+    for contour in contours:
+        area, rim = cv2.contourArea(contour), cv2.arcLength(contour, True)
+        if area >= HOLE * white.size and 4 * np.pi * area / rim**2 >= ROUND:
+            blob = np.zeros(white.shape, np.uint8)
+            cv2.drawContours(blob, [contour], -1, 1, cv2.FILLED)
+            out |= white & blob.astype(bool)
+    return out
+
+
+def flaws(icon: Image.Image) -> list[str]:
+    """Why a cut-out logo does not float free on the background: a square of scenery or a flat white disc."""
+    rgba = np.asarray(icon.convert("RGBA"))
+    solid = rgba[..., 3] > 128
+    ys, xs = np.nonzero(solid)
+    if not len(xs):
+        return ["empty"]
+    box = solid[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
+    dy, dx = (max(1, round(0.03 * n)) for n in box.shape)
+    sides = (box[dy], box[-1 - dy], box[:, dx], box[:, -1 - dx])
+    out = []
+    if box.mean() >= FILL:
+        out.append(f"fills {box.mean():.2f} of its box")
+    if sum(side.mean() >= EDGE for side in sides) >= 3:
+        out.append("opaque edge on 3 sides")
+    white = solid & ((255 - rgba[..., :3].astype(int)).max(-1) < GROUND / 2)
+    if holes(white).any():
+        out.append("flat white disc")
+    return out
 
 
 def logo_input(icon: Path, work: Path) -> Path:
