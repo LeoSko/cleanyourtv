@@ -205,7 +205,8 @@ The rays read the cover of both layers.
 - PC web page: the picture draws when it moved a pixel of a 3840 px wide picture since its last frame (the
   flow at the top of the sky moves `0.0015 W` a second: under 6 frames a second at 4K, and the same on a
   7680 px span, 2 px a step). The overlay draws clouds and fog 5 times a second (40 ms under rain or snow),
-  the shine 5 frames a second. Each frame of any layer makes the compositor draw the whole screen again: on a
+  the shine 5 frames a second; a layer past half its period draws in the frame another layer draws in. Each
+  frame of any layer makes the compositor draw the whole screen again: on a
   7680 x 2160 span, 11.5 picture frames and 10 overlay and shine frames a second cost 2.6 times the GPU load of
   these rates (FLEET-570).
 - Projector and phone: 15 frames a second (40 ms under rain or snow); the phone under GPU rain 60 (16 ms).
