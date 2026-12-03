@@ -44,8 +44,26 @@ PROMPT = (
 CANVAS = (1024, 1024)
 SIDE = 256
 SEEDS = (11, 23, 37)
+# ComfyUI's P-H3 edit needs about this much free VRAM; with less it crawls past the 15 min of a run. A job
+# outside the broker (the kizforge librarian's sheetsage) can hold the rest, so the timer tries again later.
+FREE_MIB = 12000
 # The white ground: a border pixel this far (RGB distance) from white is part of the logo.
 GROUND = 40
+
+
+def free_mib() -> int:
+    """The GPU's free memory in MiB, as nvidia-smi reports it."""
+    out = subprocess.run(
+        [
+            "/usr/lib/wsl/lib/nvidia-smi",
+            "--query-gpu=memory.free",
+            "--format=csv,noheader,nounits",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return int(out.split()[0])
 
 
 def ssh(command: str) -> str:
@@ -230,6 +248,13 @@ def main():
         )
     ]
     if not todo:
+        return
+    if free_mib() < FREE_MIB:
+        log.info(
+            "%d MiB of VRAM free, under %d: the logos wait for the next run",
+            free_mib(),
+            FREE_MIB,
+        )
         return
     if subprocess.run(
         [
