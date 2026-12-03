@@ -5,7 +5,7 @@ import * as SkyBodies from './bodies.js';
 import { SkyFrame } from './frame.js';
 import { WeatherLayer } from './weather.js';
 import * as SunRays from './rays.js';
-import { Living, FLOW, MAX_STEP_MS, shift } from './living.js';
+import { Living, MAX_STEP_MS, shift } from './living.js';
 
 const query = new URLSearchParams(location.search);
 const number = (name, fallback) => {
@@ -42,8 +42,9 @@ const WEATHER_MS = 10 * MINUTE;
 const INDEX_MS = 5 * MINUTE;
 const CURRENT_MS = 30000;
 const FADE_MS = 1500;
-// The moving picture's shortest frame time: 15 frames a second (docs/live-sky.md, Frame rate).
-const MOTION_MS = 66;
+// The moving picture draws again when it moved a pixel of a picture this wide: a 7680 px span draws as often
+// as one 4K screen, about 5 times a second (docs/live-sky.md, Frame rate).
+const STEP_WIDTH = 3840;
 // The reading an override edits when no real one came in yet.
 const MILD = { code: 0, cloudCover: 0, precipitation: 0, snowfall: 0, windKmh: 0, windFrom: 0, visibility: 50000 };
 
@@ -61,7 +62,11 @@ const state = {
   revs: {}, order: [], wantedId: '', pack: null, frame: null, shown: null, fade: null,
   weather: null, weatherAt: 0, indexAt: 0, currentAt: 0, raysAt: 0,
   // What each layer last drew: the composition it drew from and when (the motion's clock for the picture).
-  drawn: { picture: null, flow: null, t: 0, overlay: null, overlayAt: 0, overlayUsed: false, overlayStill: false, shine: null, shineAt: 0 },
+  // frameAt: the last frame any layer drew in.
+  drawn: {
+    picture: null, flow: null, t: 0, overlay: null, overlayAt: 0, overlayUsed: false, overlayStill: false,
+    shine: null, shineAt: 0, frameAt: -1,
+  },
   timer: 0, framePending: false, composing: false, again: false,
 };
 
@@ -235,8 +240,14 @@ function drawFade(now) {
   fadeCanvas.style.opacity = 1 - t * t * (3 - 2 * t);
 }
 
-// The moving picture, when it moved a pixel since its last frame or the minute's composition changed;
-// milliseconds until it moves the next pixel, 0 without WebGL.
+// Whether a layer that last drew at `at` waits on at `now`, drawing every `period` ms: once half its period
+// passed, it joins a frame another layer draws in, so the compositor gets fewer frames (FLEET-570).
+function waits(at, period, now) {
+  return now - at < (state.drawn.frameAt === now ? period / 2 : period);
+}
+
+// The moving picture, when it moved a step since its last frame or the minute's composition changed;
+// milliseconds until it looks again, 0 without WebGL.
 function drawPicture(shown, frame, now) {
   if (!living || !living.ready) {
     if (living) living.canvas.hidden = true;
@@ -245,15 +256,18 @@ function drawPicture(shown, frame, now) {
   living.canvas.hidden = false;
   const drawn = state.drawn;
   const t = FIXED_MOTION >= 0 ? FIXED_MOTION / 1000 : living.advance(now);
-  if (drawn.picture !== shown || drawn.flow !== living.flow || shift(drawn.t, t, frame.width) >= 1) {
+  const step = Math.min(frame.width, STEP_WIDTH);
+  if (drawn.picture !== shown || drawn.flow !== living.flow || shift(drawn.t, t, step) >= 1) {
     living.render(frame, t, weatherLayer.fx.windDx);
     // scale=auto halved the page on a slow GPU: compose the frame at the new size.
     if (Math.round(innerWidth * devicePixelRatio * living.size) !== frame.width) compose();
     drawn.picture = shown;
     drawn.flow = living.flow;
     drawn.t = t;
+    drawn.frameAt = now;
   }
-  return Math.min(MAX_STEP_MS, Math.max(MOTION_MS, 1000 / (frame.width * FLOW.speed)));
+  // A step takes 170 ms or more: look again as often as the motion's clock may move.
+  return MAX_STEP_MS;
 }
 
 // Stars and weather over the picture (the still picture itself without WebGL), at the weather's own rate;
@@ -263,7 +277,7 @@ function drawOverlay(shown, frame, now, still) {
   const delay = weatherLayer.frameDelay(shown.stars.length > 0);
   if (drawn.overlay === shown && drawn.overlayStill === still) {
     if (delay === 0) return 0;
-    if (now - drawn.overlayAt < delay) return delay - (now - drawn.overlayAt);
+    if (waits(drawn.overlayAt, delay, now)) return delay - (now - drawn.overlayAt);
   }
   const used = still || shown.stars.length > 0 || SkyModel.animated(weatherLayer.fx);
   // Full size only while it shows something: a full-size canvas costs a small GPU much of its memory.
@@ -284,6 +298,7 @@ function drawOverlay(shown, frame, now, still) {
   drawn.overlayAt = now;
   drawn.overlayUsed = used;
   drawn.overlayStill = still;
+  drawn.frameAt = now;
   return delay;
 }
 
@@ -299,11 +314,12 @@ function drawShine(shown, frame, now) {
     const cover = weatherLayer.cover(frame, SunRays.GRID.W, SunRays.GRID.H);
     if (cover) SunRays.occlude(shine, cover);
   }
-  if (drawn.shine === shown && now - drawn.shineAt < SunRays.FRAME_MS) return SunRays.FRAME_MS - (now - drawn.shineAt);
+  if (drawn.shine === shown && waits(drawn.shineAt, SunRays.FRAME_MS, now)) return SunRays.FRAME_MS - (now - drawn.shineAt);
   shineCtx.clearRect(0, 0, frame.width, frame.height);
   SunRays.draw(shineCtx, shine, now);
   drawn.shine = shown;
   drawn.shineAt = now;
+  drawn.frameAt = now;
   return SunRays.FRAME_MS;
 }
 

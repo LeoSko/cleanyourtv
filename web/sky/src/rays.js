@@ -22,8 +22,8 @@ const HALO = 70;
 // Ray-map pixels of blur on the shafts' edges, as the sun's disc and the air soften them.
 const SOFT = 3;
 const ONE_PX_SCALE = 1920 / 180;
-// The shine moves slowly: 10 frames a second are enough.
-export const FRAME_MS = 100;
+// The shine moves slowly: 5 frames a second are enough, each a full-screen frame for the compositor (FLEET-570).
+export const FRAME_MS = 200;
 
 const clamp = (v) => Math.max(0, Math.min(1, v));
 
