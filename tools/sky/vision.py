@@ -10,7 +10,7 @@ import urllib.error
 import urllib.request
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 OLLAMA = os.getenv("OLLAMA_URL", "http://localhost:11434")
 VISION = os.getenv("SKY_VISION_MODEL", "huihui_ai/qwen3-vl-abliterated:8b-instruct")
@@ -68,15 +68,20 @@ def in_daylight(image: Image.Image) -> bool:
 
 def same_scene(day: np.ndarray, variant: np.ndarray) -> bool:
     """Whether the edit shows the photo's own scene, by the local vision model. ECC on edges passes an edit
-    that keeps the horizon and paints houses or a city on it (FLEET-413)."""
+    that keeps the horizon and paints houses or a city on it (FLEET-413).
+
+    In colour the model answered "different" for nearly every blue-hour, night and daylight edit, however
+    well it kept the scene: it judged the change of light. Both pictures go as equalized greys, so only the
+    shapes are left to compare. On the pairs of same_scene_check.py known-good edits passed 7 of 8 (in colour
+    5 of 8) and known-bad 0 of 3 (in colour 1 of 3) (FLEET-681)."""
     return ask_vision(
         "Picture 1 is a photo. Picture 2 should be the same photo with only the light changed to another time"
         " of day. Look at each part of picture 2 where picture 1 shows open sky or water: does picture 2 put"
         " land, rocks, plants, buildings, houses, a town or lamps there? Then compare the objects, their shapes"
         " and where they are. Ignore the colours, the light and the clouds. Answer with one word: same, if"
         " picture 2 shows the same objects in the same places and adds nothing, else different.",
-        Image.fromarray(day),
-        Image.fromarray(variant),
+        ImageOps.equalize(Image.fromarray(day).convert("L")),
+        ImageOps.equalize(Image.fromarray(variant).convert("L")),
     ).startswith("same")
 
 
