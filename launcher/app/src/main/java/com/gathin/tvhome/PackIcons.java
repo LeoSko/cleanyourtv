@@ -166,7 +166,10 @@ final class PackIcons {
         // FLEET-702: the home PC drops an app whose drawn logo was bad; it shows its own icon again.
         for (String name : stale(listed, dir.list())) {
             File file = new File(dir, name);
-            if (!file.delete()) throw new IOException("delete " + file);
+            if (!file.delete()) {
+                Log.w(TAG, "delete " + file);
+                continue;
+            }
             preferences.edit().remove(id + "/" + name.substring(0, name.length() - 4)).apply();
             any = true;
         }
