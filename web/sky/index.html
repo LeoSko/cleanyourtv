@@ -2032,7 +2032,9 @@ class WeatherLayer {
 
   draw(ctx, frame, now) {
     const fx = this.fx;
-    const dt = this.lastFrame === 0 ? 0 : Math.min(MAX_STEP_MS / 1000, (now - this.lastFrame) / 1000);
+    // A late frame slows the motion, it never jumps it; clouds and fog draw every 200 ms, so a step may take that.
+    const longest = Math.max(MAX_STEP_MS, this.frameDelay(false));
+    const dt = this.lastFrame === 0 ? 0 : Math.min(longest / 1000, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
     const u = unit(frame.projection);
     if (fx.fog > 0) this.drawFog(ctx, frame, now);
