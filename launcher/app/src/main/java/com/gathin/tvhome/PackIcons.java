@@ -25,9 +25,11 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -137,7 +139,7 @@ final class PackIcons {
         }
     }
 
-    /** Downloads the pack's new or changed icons and drops the other packs' sets; true when something changed. */
+    /** Downloads the pack's new or changed icons, drops the ones it no longer lists and the other packs' sets; true when something changed. */
     private boolean sync(String id) throws IOException, JSONException {
         String url = base + "/api/tv/device/sky/icons/" + id + "/";
         JSONObject index;
@@ -150,8 +152,10 @@ final class PackIcons {
         File dir = new File(root, id);
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("mkdir " + dir);
         boolean any = false;
+        Set<String> listed = new HashSet<>();
         for (Iterator<String> it = index.keys(); it.hasNext(); ) {
             String pkg = it.next();
+            listed.add(pkg);
             String sha = index.getString(pkg);
             File file = new File(dir, pkg + ".png");
             if (file.isFile() && sha.equals(preferences.getString(id + "/" + pkg, ""))) continue;
@@ -159,9 +163,29 @@ final class PackIcons {
             preferences.edit().putString(id + "/" + pkg, sha).apply();
             any = true;
         }
+        // FLEET-702: the home PC drops an app whose drawn logo was bad; it shows its own icon again.
+        for (String name : stale(listed, dir.list())) {
+            File file = new File(dir, name);
+            if (!file.delete()) {
+                Log.w(TAG, "delete " + file);
+                continue;
+            }
+            preferences.edit().remove(id + "/" + name.substring(0, name.length() - 4)).apply();
+            any = true;
+        }
         File[] packs = root.listFiles();
         if (packs != null) for (File other : packs) if (!other.getName().equals(id)) deleteTree(other);
         return any;
+    }
+
+    /** The icon files among {@code names} whose app is not in {@code listed}, the pack's icon list. */
+    static List<String> stale(Set<String> listed, String[] names) {
+        List<String> out = new ArrayList<>();
+        if (names == null) return out;
+        for (String name : names) {
+            if (name.endsWith(".png") && !listed.contains(name.substring(0, name.length() - 4))) out.add(name);
+        }
+        return out;
     }
 
     private void loadFrom(String id) {
