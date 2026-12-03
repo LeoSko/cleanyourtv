@@ -160,20 +160,9 @@ class Comfy:
         with urllib.request.urlopen(req, timeout=60) as r:
             return json.loads(r.read())["name"]
 
-    def edit(
-        self,
-        uploaded: str,
-        prompt: str,
-        seed: int,
-        megapixels: float,
-        size: tuple[int, int] | None = None,
-        out: tuple[int, int] | None = None,
-        refs: tuple[str, ...] = (),
-    ) -> bytes:
-        """Runs one edit and returns the PNG bytes; with size, AI-upscaled to exactly that size. With out,
-        the edit paints a picture of that size, else of the input's. refs: uploaded pictures the prompt names
-        <Picture 2>, <Picture 3>, ..."""
-        return self._run(graph(uploaded, prompt, seed, megapixels, size, out, refs))
+    def edit(self, *args, **kwargs) -> bytes:
+        """Runs one edit (graph()'s arguments) and returns the PNG bytes."""
+        return self._run(graph(*args, **kwargs))
 
     def upscale(self, uploaded: str, size: tuple[int, int]) -> bytes:
         """The uploaded picture AI-upscaled to exactly size, as PNG bytes; no edit."""
@@ -256,7 +245,8 @@ def graph(
     out: tuple[int, int] | None = None,
     refs: tuple[str, ...] = (),
 ) -> dict:
-    """The workflow of p-h3-image_edit.json without the prompt upsampler, in ComfyUI's API format.
+    """The workflow of p-h3-image_edit.json without the prompt upsampler, in ComfyUI's API format. refs:
+    uploaded pictures the prompt names <Picture 2>, <Picture 3>, ...
 
     With size, Real-ESRGAN x4 upscales the edit and Lanczos brings it to exactly that size: an edit of a
     wide picture comes out near 5300x1500, under the 7680x2160 of two 4K screens.

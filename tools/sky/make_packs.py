@@ -402,7 +402,9 @@ def main():
                 print(f"{pid}: published rev {upload(pack, list(bing))}", flush=True)
                 shutil.rmtree(QUICK / pid, ignore_errors=True)
                 # The apps' logos in the new picture's style (FLEET-501).
-                drawn = make_icons.draw(server, pid, pack / "day.jpg", listed, WORK / ".apps", gpu_yield)
+                drawn = make_icons.draw(
+                    server, pid, pack / "day.jpg", listed, WORK / ".apps", gpu_yield
+                )
                 print(f"{pid}: {drawn} app logos drawn", flush=True)
 
 
