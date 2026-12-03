@@ -1,10 +1,13 @@
 package com.gathin.sky;
 
 import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
@@ -62,10 +65,18 @@ final class WeatherLayer {
     private final Paint bitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final RectF dst = new RectF();
     private Bitmap cloudTexture;
+    /** The texture repeated across the width, one pattern per layer rather than copies side by side. */
+    private BitmapShader cloudShader;
+    private final Matrix cloudMatrix = new Matrix();
+    private final float[] cloudTransform = new float[4];
     /** The texture's alpha, row by row, for {@link #cover}. */
     private byte[] cloudAlpha;
     private SkyModel.Effects fx = SkyModel.CALM;
-    private int cloudColor;
+    /**
+     * The clouds' colour of the minute over the texture's alpha. A colour filter, not the paint colour: before
+     * Android 9 the hardware renderer is not Skia, and its rule for an alpha-only bitmap shader is not documented.
+     */
+    private PorterDuffColorFilter cloudTint;
     /**
      * Light on the clouds only: the underside lit near the sun's x in the twilight, and by day the clouds
      * thinned over the sun's disc with a bright rim around it.
@@ -89,7 +100,8 @@ final class WeatherLayer {
         rain.set(effects.rainDrops, day);
         glass.set(picture, Math.min(1, effects.rainDrops / 650f));
         Twilight.Glow glow = frame.glow;
-        cloudColor = Twilight.cloudColor(SkyModel.lerpColor(0xFF262C3A, 0xFFEEF0F4, day), glow, fx.clouds);
+        int cloudColor = Twilight.cloudColor(SkyModel.lerpColor(0xFF262C3A, 0xFFEEF0F4, day), glow, fx.clouds);
+        cloudTint = new PorterDuffColorFilter(cloudColor | 0xFF000000, PorterDuff.Mode.SRC_IN);
         lightClouds(frame, glow);
         if (recount) {
             for (int i = 0; i < MAX_PARTICLES; i++) respawn(i, frame, random.nextFloat() * frame.height);
@@ -98,6 +110,7 @@ final class WeatherLayer {
             cloudTexture = clouds();
             cloudAlpha = new byte[TEXTURE_W * TEXTURE_H];
             cloudTexture.copyPixelsToBuffer(ByteBuffer.wrap(cloudAlpha));
+            cloudShader = new BitmapShader(cloudTexture, Shader.TileMode.REPEAT, Shader.TileMode.CLAMP);
         }
     }
 
@@ -187,23 +200,45 @@ final class WeatherLayer {
         return (cloudAlpha[v * TEXTURE_W + u] & 0xFF) / 255f;
     }
 
-    /** The two layers of the cloud texture tiled across the sky, each sliding with the wind at its own speed. */
+    /**
+     * The local matrix of the cloud texture in {@code out}: scale x and y, then the translation x and y. The
+     * texture's columns span one tile that starts at the drift {@code offset}, as in {@link #alpha}, and its rows
+     * span the layer's rows from {@code top} to {@code bottom}.
+     */
+    static void cloudTransform(float tile, float top, float bottom, float offset, float[] out) {
+        out[0] = tile / TEXTURE_W;
+        out[1] = (bottom - top) / TEXTURE_H;
+        out[2] = offset;
+        out[3] = top;
+    }
+
+    /**
+     * The two layers of the cloud texture repeated across the sky, each sliding with the wind at its own speed.
+     * One repeating pattern, not copies side by side: on the GPU the join of two copies at a fractional x showed
+     * as a thin line that slid with the wind (FLEET-402, FLEET-403).
+     */
     private void drawClouds(Canvas canvas, SkyFrame frame, float dt, float u) {
         float band = band(frame);
         float horizon = frame.projection.horizonY;
         // At least a slow drift: a dead-still cloud reads as part of the picture.
         float drift = fx.windDx == 0 ? 2 * u : fx.windDx * frame.projection.scale;
         int saved = canvas.saveLayer(0, 0, frame.width, band, null);
-        bitmapPaint.setColor(cloudColor);
         bitmapPaint.setAlpha(Math.round(fx.clouds * CLOUD_OPACITY * 255));
+        bitmapPaint.setColorFilter(cloudTint);
+        bitmapPaint.setShader(cloudShader);
         for (Clouds layer : layers) {
             float tile = layer.tile * frame.width;
             layer.offset = ((layer.offset + drift * layer.speed * dt) % tile + tile) % tile;
-            for (float x = layer.offset - tile; x < frame.width; x += tile) {
-                dst.set(x, layer.top * horizon, x + tile, layer.bottom * horizon);
-                canvas.drawBitmap(cloudTexture, null, dst, bitmapPaint);
-            }
+            float top = layer.top * horizon;
+            float bottom = layer.bottom * horizon;
+            cloudTransform(tile, top, bottom, layer.offset, cloudTransform);
+            cloudMatrix.setScale(cloudTransform[0], cloudTransform[1]);
+            cloudMatrix.postTranslate(cloudTransform[2], cloudTransform[3]);
+            cloudShader.setLocalMatrix(cloudMatrix);
+            canvas.drawRect(0, top, frame.width, bottom, bitmapPaint);
         }
+        bitmapPaint.setShader(null);
+        bitmapPaint.setColorFilter(null);
         bitmapPaint.setAlpha(255);
         for (Paint light : cloudLights) canvas.drawRect(0, 0, frame.width, band, light);
         frame.keepSky(canvas);
