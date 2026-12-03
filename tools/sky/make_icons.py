@@ -59,6 +59,7 @@ GROUND = 40
 # White inside the logo, round and at least this share of the picture, is the ground seen through a ring (FLEET-686).
 HOLE = 0.03
 ROUND = 0.7
+SOLID = 0.6
 # A logo that fills this share of its box, or has an opaque edge on 3 sides, is a square of scenery (FLEET-686).
 FILL = 0.8
 EDGE = 0.55
@@ -127,7 +128,7 @@ def published(pack: str) -> dict:
     )
 
 
-def cut_out(png: bytes) -> Image.Image | None:
+def cut_out(png: bytes, pkg: str = "") -> Image.Image | None:
     """The logo with its white ground cleared (only ground joined to the border), cropped and scaled to SIDE;
     None when no clean cut-out came out (a ground that is not white, or a logo that fills the frame)."""
     rgb = np.asarray(Image.open(io.BytesIO(png)).convert("RGB"), np.float32)
@@ -169,26 +170,35 @@ def cut_out(png: bytes) -> Image.Image | None:
     )
     image = image.crop(box)
     image.thumbnail((SIDE, SIDE), Image.LANCZOS)
-    return None if flaws(image) else image
+    return None if flaws(image, pkg) else image
 
 
 def holes(white: np.ndarray) -> np.ndarray:
-    """The parts of the mask that are round blobs of at least HOLE of the picture: a ring's ground, not logo detail."""
+    """The round, solid blobs of the mask of at least HOLE of the picture: a ring's ground, not logo detail.
+    Each blob is measured alone, so a sticker's white outline ring (not solid) and a play triangle (not round) stay.
+    """
     out = np.zeros_like(white)
-    contours, _ = cv2.findContours(
-        white.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(
+        white.astype(np.uint8), connectivity=4
     )
-    for contour in contours:
+    for i in range(1, count):
+        if stats[i, cv2.CC_STAT_AREA] < HOLE * white.size:
+            continue
+        blob = labels == i
+        contours, _ = cv2.findContours(
+            blob.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+        )
+        contour = max(contours, key=cv2.contourArea)
         area, rim = cv2.contourArea(contour), cv2.arcLength(contour, True)
-        if area >= HOLE * white.size and 4 * np.pi * area / rim**2 >= ROUND:
-            blob = np.zeros(white.shape, np.uint8)
-            cv2.drawContours(blob, [contour], -1, 1, cv2.FILLED)
-            out |= white & blob.astype(bool)
+        round_ = 4 * np.pi * area / rim**2 >= ROUND
+        if round_ and stats[i, cv2.CC_STAT_AREA] >= SOLID * area:
+            out |= blob
     return out
 
 
-def flaws(icon: Image.Image) -> list[str]:
-    """Why a cut-out logo does not float free on the background: a square of scenery or a flat white disc."""
+def flaws(icon: Image.Image, pkg: str = "") -> list[str]:
+    """Why a cut-out logo does not float free on the background: a square of scenery or a flat white disc.
+    YouTube's logo is itself a rounded rectangle, so its shape is not held against it."""
     rgba = np.asarray(icon.convert("RGBA"))
     solid = rgba[..., 3] > 128
     ys, xs = np.nonzero(solid)
@@ -198,9 +208,10 @@ def flaws(icon: Image.Image) -> list[str]:
     dy, dx = (max(1, round(0.03 * n)) for n in box.shape)
     sides = (box[dy], box[-1 - dy], box[:, dx], box[:, -1 - dx])
     out = []
-    if box.mean() >= FILL:
+    shaped = pkg != YOUTUBE
+    if shaped and box.mean() >= FILL:
         out.append(f"fills {box.mean():.2f} of its box")
-    if sum(side.mean() >= EDGE for side in sides) >= 3:
+    if shaped and sum(side.mean() >= EDGE for side in sides) >= 3:
         out.append("opaque edge on 3 sides")
     white = solid & ((255 - rgba[..., :3].astype(int)).max(-1) < GROUND / 2)
     if holes(white).any():
@@ -243,34 +254,34 @@ def draw(
             scene, quality=92
         )
         ref = server.upload(scene)
+        # Every app tried is recorded, with a logo or without: the same seeds draw the same pictures again.
         drawn = {}
         for pkg in todo:
             if yielding():
                 break
             uploaded = server.upload(logo_input(icons / f"{pkg}.png", work))
+            drawn[pkg] = listed[pkg]["sha"]
             for seed in SEEDS:
                 icon = cut_out(
-                    server.edit(uploaded, PROMPT, seed, 1.0, out=CANVAS, refs=(ref,))
+                    server.edit(uploaded, PROMPT, seed, 1.0, out=CANVAS, refs=(ref,)),
+                    pkg,
                 )
                 if icon is not None:
                     icon.save(work / f"{pkg}.png", optimize=True)
-                    drawn[pkg] = listed[pkg]["sha"]
                     log.info("%s %s: seed %d", pack, pkg, seed)
                     break
             else:
                 log.info("%s %s: no clean cut-out in %d seeds", pack, pkg, len(SEEDS))
         if drawn:
-            publish(
-                pack,
-                work,
-                drawn
-                | {p: s for p, s in done.items() if p in listed and p not in drawn},
-            )
-    return len(drawn)
+            kept = {p: s for p, s in done.items() if p in listed and p not in drawn}
+            publish(pack, work, drawn, kept)
+        return sum((work / f"{p}.png").is_file() for p in drawn)
 
 
-def publish(pack: str, work: Path, drawn: dict):
-    """Copies the new icons beside the published ones and writes both indexes last, so a listed icon is whole."""
+def publish(pack: str, work: Path, drawn: dict, kept: dict):
+    """Copies the new icons beside the published ones and writes both indexes last, so a listed icon is whole.
+    An app of drawn without a new icon drops out of the index (the launcher shows its own icon); kept keeps its icon.
+    """
     index = {}
     for pkg in drawn:
         f = work / f"{pkg}.png"
@@ -283,8 +294,8 @@ def publish(pack: str, work: Path, drawn: dict):
     files = [str(work / f"{p}.png") for p in index]
     if files:
         subprocess.run(["scp", "-q", *files, f"{HOST}:{remote}/"], check=True)
-    index = {p: index.get(p, old.get(p)) for p in drawn if index.get(p, old.get(p))}
-    for name, body in (("drawn.json", drawn), ("index.json", index)):
+    index |= {p: old[p] for p in kept if p in old}
+    for name, body in (("drawn.json", drawn | kept), ("index.json", index)):
         ssh(
             f"printf %s {shlex.quote(json.dumps(body))} > {remote}/.{name} && mv {remote}/.{name} {remote}/{name}"
         )

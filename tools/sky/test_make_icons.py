@@ -52,5 +52,59 @@ def test_a_white_play_triangle_in_the_logo_stays():
     assert alpha[alpha.shape[0] // 2, alpha.shape[1] // 2] == 255
 
 
+def test_a_sticker_keeps_its_white_outline_and_white_triangle():
+    image = Image.new("RGB", (1024, 1024), "white")
+    draw = ImageDraw.Draw(image)
+    diamond = [(512, 80), (944, 512), (512, 944), (80, 512)]
+    draw.polygon(diamond, fill=(20, 20, 20))
+    draw.polygon([(512, 96), (928, 512), (512, 928), (96, 512)], fill="white")
+    draw.polygon([(512, 150), (874, 512), (512, 874), (150, 512)], fill=(90, 80, 220))
+    draw.polygon([(420, 330), (420, 690), (660, 510)], fill="white")
+    rgba = np.asarray(make_icons.cut_out(png(image)))
+    middle = rgba.shape[0] // 2
+    assert rgba[middle, middle, 3] == 255
+    outline = rgba[middle, : rgba.shape[1] // 8]
+    assert ((outline[:, 3] == 255) & (outline[:, :3].min(-1) > 240)).any()
+
+
+def test_only_youtube_may_be_a_rounded_rectangle():
+    image = Image.new("RGB", (1024, 1024), "white")
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle((150, 250, 870, 770), radius=120, fill=(220, 30, 30))
+    draw.polygon([(420, 330), (420, 690), (660, 510)], fill="white")
+    assert make_icons.cut_out(png(image)) is None
+    assert make_icons.cut_out(png(image), make_icons.YOUTUBE) is not None
+
+
+def test_an_app_without_a_clean_cut_out_is_recorded_and_leaves_the_index(
+    monkeypatch, tmp_path
+):
+    square = Image.new("RGB", (1024, 1024), "white")
+    ImageDraw.Draw(square).rectangle((150, 150, 870, 870), fill=(110, 80, 50))
+
+    class Server:
+        def upload(self, path):
+            return path.name
+
+        def edit(self, *args, **kwargs):
+            return png(square)
+
+    published = {}
+    monkeypatch.setattr(make_icons, "published", lambda pack: {"old.app": "s0"})
+    monkeypatch.setattr(
+        make_icons,
+        "publish",
+        lambda pack, work, drawn, kept: published.update(drawn=drawn, kept=kept),
+    )
+    Image.new("RGB", (256, 256), "red").save(tmp_path / "kinopub.png")
+    Image.new("RGB", (64, 64)).save(tmp_path / "day.jpg")
+    listed = {"kinopub": {"sha": "s1"}, "old.app": {"sha": "s0"}}
+    count = make_icons.draw(
+        Server(), "Pack", tmp_path / "day.jpg", listed, tmp_path, lambda: False
+    )
+    assert count == 0
+    assert published == {"drawn": {"kinopub": "s1"}, "kept": {"old.app": "s0"}}
+
+
 def test_a_picture_without_a_white_ground_gives_no_icon():
     assert make_icons.cut_out(png(Image.new("RGB", (1024, 1024), (30, 60, 90)))) is None

@@ -21,13 +21,13 @@ ICONS = sorted(Path(FOLDER).glob("*.png")) if FOLDER else []
 @pytest.mark.skipif(not FOLDER, reason="SKY_ICONS names no icon folder")
 @pytest.mark.parametrize("icon", ICONS, ids=[p.stem for p in ICONS])
 def test_the_logo_floats_free(icon):
-    assert make_icons.flaws(Image.open(icon)) == []
+    assert make_icons.flaws(Image.open(icon), icon.stem) == []
 
 
 if __name__ == "__main__":
     failed = 0
     for icon in sorted(Path(sys.argv[1]).glob("*.png")):
-        found = make_icons.flaws(Image.open(icon))
+        found = make_icons.flaws(Image.open(icon), icon.stem)
         failed += bool(found)
         print(f"{icon.stem:40} {'FAIL ' + '; '.join(found) if found else 'ok'}")
     print(f"{failed} of {len(list(Path(sys.argv[1]).glob('*.png')))} fail")
