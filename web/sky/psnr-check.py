@@ -262,7 +262,7 @@ def gpu_runs(server, opts, token):
             print(
                 f"size={size} {build.upper()} ({rev}) frames&width {server.beats}: "
                 + (
-                    f"3D {load[0]:.2f}% median, {load[1]:.2f}% max, windows shown {load[2]:.0f}"
+                    f"3D {load[0]:.2f}% median, {load[1]:.2f}% max, windows shown {load[2] or 'none'}"
                     if load
                     else "no gpu-process found"
                 )
