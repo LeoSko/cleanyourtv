@@ -1,6 +1,7 @@
 package com.gathin.tvhome;
 
 import android.graphics.Bitmap;
+import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
@@ -36,8 +37,17 @@ final class TileArt extends Drawable {
     /** A logo the home PC drew for this background: its own colours, darkened on a dark picture. */
     static final int DRAWN = 2;
 
+    /** A drawn logo's shadow: its blur radius and its offset down, as shares of the logo's side. */
+    private static final float SHADOW_BLUR = 0.06f;
+    private static final float SHADOW_DROP = 0.03f;
+    private static final int SHADOW = 0xB0000000;
+
     private final Bitmap source;
     private final int kind;
+    /** A drawn logo's soft dark shadow, so it stands out from the picture it was drawn in the style of; else null. */
+    private final Bitmap shadow;
+    private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final RectF shadowPlace = new RectF();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final RectF place = new RectF();
     private Bitmap tinted;
@@ -47,6 +57,8 @@ final class TileArt extends Drawable {
     TileArt(Bitmap source, Palette palette, int kind) {
         this.source = source;
         this.kind = kind;
+        shadow = kind == DRAWN ? shadowOf(source) : null;
+        shadowPaint.setColor(SHADOW);
         setPalette(palette);
     }
 
@@ -70,7 +82,22 @@ final class TileArt extends Drawable {
         float scale = Math.min(side / tinted.getHeight(), b.width() * SIZE / tinted.getWidth());
         float w = tinted.getWidth() * scale, h = tinted.getHeight() * scale;
         place.set(b.exactCenterX() - w / 2, b.exactCenterY() - h / 2, b.exactCenterX() + w / 2, b.exactCenterY() + h / 2);
+        if (shadow != null) {
+            float grow = (shadow.getWidth() - tinted.getWidth()) / 2f * scale, drop = h * SHADOW_DROP;
+            shadowPlace.set(place.left - grow, place.top - grow + drop, place.right + grow, place.bottom + grow + drop);
+            canvas.drawBitmap(shadow, null, shadowPlace, shadowPaint);
+        }
         canvas.drawBitmap(tinted, null, place, paint);
+    }
+
+    /** The alpha of {@code logo} blurred, on a canvas grown by the blur on each side. */
+    private static Bitmap shadowOf(Bitmap logo) {
+        int r = Math.max(1, Math.round(Math.max(logo.getWidth(), logo.getHeight()) * SHADOW_BLUR));
+        Bitmap out = Bitmap.createBitmap(logo.getWidth() + 2 * r, logo.getHeight() + 2 * r, Bitmap.Config.ALPHA_8);
+        Paint blur = new Paint(Paint.ANTI_ALIAS_FLAG);
+        blur.setMaskFilter(new BlurMaskFilter(r, BlurMaskFilter.Blur.NORMAL));
+        new Canvas(out).drawBitmap(logo.extractAlpha(), r, r, blur);
+        return out;
     }
 
     /**

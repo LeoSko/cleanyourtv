@@ -25,7 +25,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import comfy
@@ -37,9 +37,15 @@ PROMPT = (
     "Edit <Picture 1>. Redraw the app logo of Picture 1 as a new app icon that belongs to the scene of"
     " <Picture 2>: make its symbol from the materials, textures, light and colours of that scene, as one"
     " crafted object. Keep the symbol's shape clearly recognisable, and any letters of the logo as they are."
+    " Keep the logo's own colours as bright, saturated accents and give the object strong light and"
+    " contrast, so it stands out clearly in front of Picture 2 and does not blend into it."
     " One centred object that fills most of the square, on a plain flat pure white background, with no"
     " shadow, no frame, no border, no added text and no scenery around it."
 )
+# A change of the prompt draws every set again: drawn.json keeps the app icon's hash with this one.
+STYLE = hashlib.sha256(PROMPT.encode()).hexdigest()[:8]
+# Apps drawn from another base than their own icon: SmartTube's tile is YouTube (FLEET-139).
+YOUTUBE = "org.smarttube.beta"
 # The edit's canvas, and the side of a published icon (the launcher draws it at most about 200 px high).
 CANVAS = (1024, 1024)
 SIDE = 256
@@ -78,7 +84,19 @@ def apps(into: Path) -> dict:
     listed = json.loads(ssh(f"cat {TV}/apps/apps.json 2>/dev/null || echo {{}}"))
     if listed:
         subprocess.run(["scp", "-q", f"{HOST}:{TV}/apps/*.png", f"{into}/"], check=True)
-    return listed
+    if YOUTUBE in listed:
+        youtube_logo().save(into / f"{YOUTUBE}.png")
+        listed[YOUTUBE]["sha"] = "youtube"
+    return {pkg: app | {"sha": f"{app['sha']}-{STYLE}"} for pkg, app in listed.items()}
+
+
+def youtube_logo() -> Image.Image:
+    """The YouTube play button: a red rounded rectangle with a white triangle, on transparent."""
+    image = Image.new("RGBA", (256, 256))
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle((16, 56, 240, 200), radius=40, fill=(255, 0, 0))
+    draw.polygon([(104, 92), (104, 164), (168, 128)], fill="white")
+    return image
 
 
 def packs() -> list[str]:
