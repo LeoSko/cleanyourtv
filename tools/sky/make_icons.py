@@ -39,8 +39,9 @@ PROMPT = (
     " <Picture 2>. Keep the symbol's shape clearly recognisable, and any letters of the logo as they are."
     " Make the symbol from the materials of the scene with the logo's own bright colours, simple bold shapes,"
     " and a thick clean white outline around the whole object like a die-cut sticker, then a thin dark"
-    " outline, so it stands out from Picture 2. One centred object on a plain flat pure white background,"
-    " no shadow, no added text."
+    " outline, so it stands out from Picture 2. Draw only the symbol: no square tile, plate or piece of the"
+    " scene behind it; the white background shows around it and through any hole or ring of it. One centred"
+    " object on a plain flat pure white background, no shadow, no added text."
 )
 # A change of the prompt draws every set again: drawn.json keeps the app icon's hash with this one.
 STYLE = hashlib.sha256(PROMPT.encode()).hexdigest()[:8]
@@ -55,6 +56,13 @@ SEEDS = (11, 23, 37)
 FREE_MIB = 12000
 # The white ground: a border pixel this far (RGB distance) from white is part of the logo.
 GROUND = 40
+# White inside the logo, round and at least this share of the picture, is the ground seen through a ring (FLEET-686).
+HOLE = 0.03
+ROUND = 0.7
+SOLID = 0.6
+# A logo that fills this share of its box, or has an opaque edge on 3 sides, is a square of scenery (FLEET-686).
+FILL = 0.8
+EDGE = 0.55
 
 
 def free_mib() -> int:
@@ -120,7 +128,7 @@ def published(pack: str) -> dict:
     )
 
 
-def cut_out(png: bytes) -> Image.Image | None:
+def cut_out(png: bytes, pkg: str = "") -> Image.Image | None:
     """The logo with its white ground cleared (only ground joined to the border), cropped and scaled to SIDE;
     None when no clean cut-out came out (a ground that is not white, or a logo that fills the frame)."""
     rgb = np.asarray(Image.open(io.BytesIO(png)).convert("RGB"), np.float32)
@@ -133,7 +141,9 @@ def cut_out(png: bytes) -> Image.Image | None:
         return None
     _count, labels = cv2.connectedComponents(ground.astype(np.uint8), connectivity=4)
     border = set(np.unique(labels[edge & ground])) - {0}
-    clear = np.isin(labels, list(border))
+    clear = np.isin(labels, list(border)) | holes(
+        ground & ~np.isin(labels, list(border))
+    )
     alpha = np.where(clear, 0, 255).astype(np.uint8)
     # A soft rim: the ground's light fades the edge in over about a pixel and a half.
     alpha = np.asarray(
@@ -160,7 +170,53 @@ def cut_out(png: bytes) -> Image.Image | None:
     )
     image = image.crop(box)
     image.thumbnail((SIDE, SIDE), Image.LANCZOS)
-    return image
+    return None if flaws(image, pkg) else image
+
+
+def holes(white: np.ndarray) -> np.ndarray:
+    """The round, solid blobs of the mask of at least HOLE of the picture: a ring's ground, not logo detail.
+    Each blob is measured alone, so a sticker's white outline ring (not solid) and a play triangle (not round) stay.
+    """
+    out = np.zeros_like(white)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(
+        white.astype(np.uint8), connectivity=4
+    )
+    for i in range(1, count):
+        if stats[i, cv2.CC_STAT_AREA] < HOLE * white.size:
+            continue
+        blob = labels == i
+        contours, _ = cv2.findContours(
+            blob.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+        )
+        contour = max(contours, key=cv2.contourArea)
+        area, rim = cv2.contourArea(contour), cv2.arcLength(contour, True)
+        round_ = 4 * np.pi * area / rim**2 >= ROUND
+        if round_ and stats[i, cv2.CC_STAT_AREA] >= SOLID * area:
+            out |= blob
+    return out
+
+
+def flaws(icon: Image.Image, pkg: str = "") -> list[str]:
+    """Why a cut-out logo does not float free on the background: a square of scenery or a flat white disc.
+    YouTube's logo is itself a rounded rectangle, so its shape is not held against it."""
+    rgba = np.asarray(icon.convert("RGBA"))
+    solid = rgba[..., 3] > 128
+    ys, xs = np.nonzero(solid)
+    if not len(xs):
+        return ["empty"]
+    box = solid[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
+    dy, dx = (max(1, round(0.03 * n)) for n in box.shape)
+    sides = (box[dy], box[-1 - dy], box[:, dx], box[:, -1 - dx])
+    out = []
+    shaped = pkg != YOUTUBE
+    if shaped and box.mean() >= FILL:
+        out.append(f"fills {box.mean():.2f} of its box")
+    if shaped and sum(side.mean() >= EDGE for side in sides) >= 3:
+        out.append("opaque edge on 3 sides")
+    white = solid & ((255 - rgba[..., :3].astype(int)).max(-1) < GROUND / 2)
+    if holes(white).any():
+        out.append("flat white disc")
+    return out
 
 
 def logo_input(icon: Path, work: Path) -> Path:
@@ -198,34 +254,34 @@ def draw(
             scene, quality=92
         )
         ref = server.upload(scene)
+        # Every app tried is recorded, with a logo or without: the same seeds draw the same pictures again.
         drawn = {}
         for pkg in todo:
             if yielding():
                 break
             uploaded = server.upload(logo_input(icons / f"{pkg}.png", work))
+            drawn[pkg] = listed[pkg]["sha"]
             for seed in SEEDS:
                 icon = cut_out(
-                    server.edit(uploaded, PROMPT, seed, 1.0, out=CANVAS, refs=(ref,))
+                    server.edit(uploaded, PROMPT, seed, 1.0, out=CANVAS, refs=(ref,)),
+                    pkg,
                 )
                 if icon is not None:
                     icon.save(work / f"{pkg}.png", optimize=True)
-                    drawn[pkg] = listed[pkg]["sha"]
                     log.info("%s %s: seed %d", pack, pkg, seed)
                     break
             else:
                 log.info("%s %s: no clean cut-out in %d seeds", pack, pkg, len(SEEDS))
         if drawn:
-            publish(
-                pack,
-                work,
-                drawn
-                | {p: s for p, s in done.items() if p in listed and p not in drawn},
-            )
-    return len(drawn)
+            kept = {p: s for p, s in done.items() if p in listed and p not in drawn}
+            publish(pack, work, drawn, kept)
+        return sum((work / f"{p}.png").is_file() for p in drawn)
 
 
-def publish(pack: str, work: Path, drawn: dict):
-    """Copies the new icons beside the published ones and writes both indexes last, so a listed icon is whole."""
+def publish(pack: str, work: Path, drawn: dict, kept: dict):
+    """Copies the new icons beside the published ones and writes both indexes last, so a listed icon is whole.
+    An app of drawn without a new icon drops out of the index (the launcher shows its own icon); kept keeps its icon.
+    """
     index = {}
     for pkg in drawn:
         f = work / f"{pkg}.png"
@@ -238,8 +294,8 @@ def publish(pack: str, work: Path, drawn: dict):
     files = [str(work / f"{p}.png") for p in index]
     if files:
         subprocess.run(["scp", "-q", *files, f"{HOST}:{remote}/"], check=True)
-    index = {p: index.get(p, old.get(p)) for p in drawn if index.get(p, old.get(p))}
-    for name, body in (("drawn.json", drawn), ("index.json", index)):
+    index |= {p: old[p] for p in kept if p in old}
+    for name, body in (("drawn.json", drawn | kept), ("index.json", index)):
         ssh(
             f"printf %s {shlex.quote(json.dumps(body))} > {remote}/.{name} && mv {remote}/.{name} {remote}/{name}"
         )

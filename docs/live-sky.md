@@ -237,8 +237,12 @@ The projector's Home tiles show each app's logo drawn again for the picture that
    apps changes. tg-intel keeps them in `data/tv/apps/`.
 2. `tools/sky/make_icons.py` draws each logo with P-H3-Image: Picture 1 is the app's icon on white,
    Picture 2 is the pack's day picture. The logo is a die-cut sticker (thick white, then thin dark
-   outline), so it stands out from the picture (owner pick, 2026-12-03). The white ground is cut away (only ground joined to the border).
-   A seed with no clean cut-out gives way to the next of 3.
+   outline), so it stands out from the picture (owner pick, 2026-12-03). The white ground is cut away (only ground joined to the border),
+   and so is a round white blob inside the logo: the ground seen through a ring (FLEET-686).
+   A seed with no clean cut-out gives way to the next of 3: a logo that fills 0.8 of its box or has an opaque
+   edge on 3 sides is a square of scenery (YouTube's rounded rectangle excepted). An app with no clean cut-out
+   in 3 seeds is recorded and shows its own icon until its app or the prompt changes.
+   `tools/sky/test_icons.py <folder>` checks a published set icon by icon.
 3. The set goes to `data/tv/sky/icons/<pack>/`: `<package>.png`, `index.json` {package: icon hash} for
    the launcher, and `drawn.json` {package: app icon hash} for the next run.
 4. When it runs:
