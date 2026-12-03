@@ -329,6 +329,14 @@ def main():
         make_packs.NEW_PICTURE_PRIO if args.pack else make_packs.LEASE[2],
         *make_packs.LEASE[3:],
     ]
+
+    def yielding() -> bool:
+        """A game or a job above this run's own priority asks for the GPU."""
+        return (
+            subprocess.run([make_packs.GPU, "yield", *lease], check=False).returncode
+            == 0
+        )
+
     if free_mib() < FREE_MIB:
         log.info(
             "%d MiB of VRAM free, under %d: the logos wait for the next run",
@@ -349,12 +357,10 @@ def main():
         return
     with comfy.Comfy() as server:
         for pack in todo:
-            if make_packs.gpu_yield():
+            if yielding():
                 return
             day = make_packs.WORK / pack / "day.jpg"
-            drawn = draw(
-                server, pack, day, listed, icons, make_packs.gpu_yield, args.force
-            )
+            drawn = draw(server, pack, day, listed, icons, yielding, args.force)
             log.info("%s: %d drawn", pack, drawn)
 
 
