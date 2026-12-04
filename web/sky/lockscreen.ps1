@@ -19,6 +19,10 @@ $profileDir = Join-Path $env:TEMP 'live-sky-lock'
 # (2-3 MB, cached for a year at its rev) then downloads once per pack, not on every try of every quarter hour
 # (FLEET-612: ~1 GB a day per PC).
 $cacheDir = Join-Path $env:LOCALAPPDATA 'LiveSky\lock-cache'
+# The screensaver (install-lively.ps1) draws the still off screen in the wallpaper's own WebView2 profile: the pack's
+# pictures then come from the wallpaper's cache, and the lock screen downloads nothing of its own (FLEET-612: the same
+# 4K pictures came 2-3 times a day per PC). Edge stays the way when the screensaver is not built.
+$saver = Join-Path $env:LOCALAPPDATA 'LiveSky\LiveSky.scr'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $desk = [System.Windows.Forms.SystemInformation]::VirtualScreen
 $primary = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -30,8 +34,15 @@ function Stop-Render {
 }
 # At the size of two screens about one still in four comes out black: up to five tries, each with a fresh profile.
 for ($try = 0; $try -lt 5; $try++) {
-    Stop-Render
     Remove-Item $still -ErrorAction SilentlyContinue
+    if (Test-Path $saver) {
+        $render = Start-Process $saver -ArgumentList '/still', "`"$still`"" -PassThru -WindowStyle Hidden
+        if (-not $render.WaitForExit(75000)) { Stop-Process -Id $render.Id -Force -ErrorAction SilentlyContinue }
+        if ((Test-Path $still) -and (Get-Item $still).Length -ge 100KB) { break }
+        Start-Sleep -Seconds 5
+        continue
+    }
+    Stop-Render
     Remove-Item $profileDir -Recurse -Force -ErrorAction SilentlyContinue
     $edgeArgs = @('--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1',
         "--window-size=$($desk.Width),$($desk.Height)",
