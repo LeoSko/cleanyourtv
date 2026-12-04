@@ -47,13 +47,7 @@ public class PhotoDream extends DreamService {
     private String location = "";
     private String api = "";
 
-    private final Runnable weatherTick = new Runnable() {
-        @Override
-        public void run() {
-            loadWeather();
-            handler.postDelayed(this, WEATHER_MS);
-        }
-    };
+    private final Runnable weatherTick = this::loadWeather;
 
     private final Runnable minuteTick = new Runnable() {
         @Override
@@ -144,6 +138,7 @@ public class PhotoDream extends DreamService {
         if (pan != null) pan.cancel();
     }
 
+    /** Fetches the weather line, then again in 30 minutes, or in one after a failure (no network yet), like Home. */
     private void loadWeather() {
         worker.execute(() -> {
             String line = null;
@@ -153,8 +148,10 @@ public class PhotoDream extends DreamService {
                 Log.w(TAG, "weather: " + e);
             }
             String shown = line;
-            if (shown == null) return;
             handler.post(() -> {
+                if (!dreaming) return;
+                handler.postDelayed(weatherTick, shown == null ? MINUTE_MS : WEATHER_MS);
+                if (shown == null) return;
                 weather.setText(shown);
                 weather.setVisibility(View.VISIBLE);
             });
