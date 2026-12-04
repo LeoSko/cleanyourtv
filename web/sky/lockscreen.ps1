@@ -36,7 +36,11 @@ function Stop-Render {
 for ($try = 0; $try -lt 5; $try++) {
     Remove-Item $still -ErrorAction SilentlyContinue
     if (Test-Path $saver) {
-        $render = Start-Process $saver -ArgumentList '/still', "`"$still`"" -PassThru -WindowStyle Hidden
+        # Not Start-Process: the shell opens a .scr with its own "/S" and drops the arguments. No hidden window
+        # either: a hidden window draws nothing. Its window sits off screen, outside the taskbar.
+        $start = New-Object System.Diagnostics.ProcessStartInfo $saver, "/still `"$still`""
+        $start.UseShellExecute = $false
+        $render = [System.Diagnostics.Process]::Start($start)
         if (-not $render.WaitForExit(75000)) { Stop-Process -Id $render.Id -Force -ErrorAction SilentlyContinue }
         if ((Test-Path $still) -and (Get-Item $still).Length -ge 100KB) { break }
         Start-Sleep -Seconds 5
