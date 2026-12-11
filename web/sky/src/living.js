@@ -121,6 +121,27 @@ function compile(gl, type, source) {
   return shader;
 }
 
+// The full-screen quad of the vertex shader, its corners at attribute 0.
+export function quad(gl) {
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+}
+
+// A texture bound on its unit. Pictures of any size: no mipmaps, clamped edges (WebGL 1 shows a
+// non-power-of-two texture black otherwise).
+export function texture(gl, unit, filter) {
+  gl.activeTexture(gl.TEXTURE0 + unit);
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return t;
+}
+
 // The uniforms both programs set.
 const SHARED = ['cut', 'horizon', 'phase', 'flow'];
 
@@ -163,24 +184,12 @@ export class Living {
   constructor(canvas, gl, scale, size) {
     this.canvas = canvas;
     this.gl = gl;
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    quad(gl);
     this.textures = {};
     // moon is the eighth texture unit, the most WebGL 1 promises.
     ['base', 'bodies', 'sky', 'depth', 'moving', 'reach', 'flown', 'moon'].forEach((name, unit) => {
-      gl.activeTexture(gl.TEXTURE0 + unit);
-      const texture = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      // Pictures of any size: no mipmaps, clamped edges (WebGL 1 shows a non-power-of-two texture black otherwise).
       // The reach grid is a bound: blending two cells could lower it.
-      const filter = name === 'reach' ? gl.NEAREST : gl.LINEAR;
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      this.textures[name] = { unit, texture };
+      this.textures[name] = { unit, texture: texture(gl, unit, name === 'reach' ? gl.NEAREST : gl.LINEAR) };
     });
     // A texture the picture never samples still needs a size.
     this.upload('flown', new ImageData(1, 1));

@@ -3,7 +3,7 @@
 // sheets of thin streaks. The technique follows Martijn Steinrucken's "Heartfelt" (Shadertoy, 2017); the code is
 // our own. A canvas over the overlay draws only the rain: the moving picture under it shows through.
 // All sizes are in u, one pixel of a 1920-wide surface. Without WebGL, rain.js and glass.js draw the rain.
-import { link } from './living.js';
+import { link, quad, texture } from './living.js';
 
 // The motion's clock wraps at this many seconds, so float precision never coarsens the drops.
 const WRAP_S = 3600;
@@ -151,16 +151,8 @@ export class RainGlass {
     this.canvas = canvas;
     this.gl = gl;
     canvas.hidden = true;
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    quad(gl);
+    texture(gl, 0, gl.LINEAR);
     this.rain = link(gl, RAIN, ['size', 't', 'amount', 'slant', 'unit', 'light'], { scene: 0 });
     this.picture = null;
   }
