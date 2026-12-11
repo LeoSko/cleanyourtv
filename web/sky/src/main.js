@@ -6,6 +6,7 @@ import { SkyFrame } from './frame.js';
 import { WeatherLayer } from './weather.js';
 import * as SunRays from './rays.js';
 import { Living, MAX_STEP_MS, shift } from './living.js';
+import { RainGlass } from './rainglass.js';
 
 const query = new URLSearchParams(location.search);
 const number = (name, fallback) => {
@@ -51,7 +52,10 @@ const MILD = { code: 0, cloudCover: 0, precipitation: 0, snowfall: 0, windKmh: 0
 // The sky routes sit one folder above this page: /api/tv/device/sky/web/index.html.
 const api = new URL('../', location.href);
 const url = (path, extra = '') => `${new URL(path, api)}?token=${encodeURIComponent(TOKEN)}${extra}`;
-const weatherLayer = new WeatherLayer();
+// The rain on the glass, over the overlay and under the sun's shine; null without WebGL.
+const rainGlass = RainGlass.create();
+if (rainGlass) canvas.after(rainGlass.canvas);
+const weatherLayer = new WeatherLayer(rainGlass);
 // The moving picture (WebGL); without it the page shows the minute's still.
 // scale=<0.25..1> draws the sky's flow at that share of the resolution; scale=auto picks it, and on a slower
 // GPU a half-size page, once after the start. size=<0.25..1> composes the whole page at that share of the

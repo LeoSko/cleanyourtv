@@ -125,7 +125,7 @@ function compile(gl, type, source) {
 const SHARED = ['cut', 'horizon', 'phase', 'flow'];
 
 // A program of the fragment shader, its uniforms and its samplers on their texture units.
-function link(gl, fragment, uniforms, units) {
+export function link(gl, fragment, uniforms, units) {
   const program = gl.createProgram();
   gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX));
   gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, fragment));

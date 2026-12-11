@@ -83,7 +83,10 @@ class Lightning {
 }
 
 export class WeatherLayer {
-  constructor() {
+  // glassRain: RainGlass, which draws the rain on the GPU; null leaves it to RainLayer and GlassDrops.
+  constructor(glassRain) {
+    this.glassRain = glassRain;
+    this.day = 0;
     this.random = seeded(7);
     this.rain = new RainLayer();
     this.glass = new GlassDrops();
@@ -110,8 +113,13 @@ export class WeatherLayer {
     const recount = effects.snowFlakes !== this.fx.snowFlakes;
     this.fx = effects;
     const day = Math.max(0, Math.min(1, (shown.sun.alt + 8) / 14));
-    this.rain.set(effects.rainDrops, day);
-    this.glass.set(shown.canvas, Math.min(1, effects.rainDrops / 650), ctx);
+    this.day = day;
+    if (this.glassRain && effects.rainDrops > 0) this.glassRain.set(shown.canvas);
+    else if (this.glassRain) this.glassRain.hide();
+    else {
+      this.rain.set(effects.rainDrops, day);
+      this.glass.set(shown.canvas, Math.min(1, effects.rainDrops / 650), ctx);
+    }
     if (recount) this.flakes.forEach((f) => this.respawn(f, frame, this.random() * frame.height));
     this.cloudLights = cloudLights(frame, shown, effects);
     if (effects.clouds <= 0.05) return;
@@ -224,7 +232,9 @@ export class WeatherLayer {
     if (fx.clouds > 0.05 && this.clouds) this.drawClouds(ctx, frame, dt, u);
     const flash = fx.storm ? this.lightning.at(now) : 0;
     const motion = { u, dt, flash, slant: fx.windDx * frame.projection.scale / (1400 * u) + 0.05 };
-    if (fx.rainDrops > 0) {
+    if (fx.rainDrops > 0 && this.glassRain) {
+      this.glassRain.draw(frame.width, frame.height, now, Math.min(1, fx.rainDrops / 650), motion.slant, u, this.day);
+    } else if (fx.rainDrops > 0) {
       this.rain.draw(ctx, frame, now, motion);
       this.glass.draw(ctx, frame, now, motion);
     }

@@ -24,6 +24,7 @@ SOURCES = [
     "frame",
     "rain",
     "glass",
+    "rainglass",
     "weather",
     "main",
 ]

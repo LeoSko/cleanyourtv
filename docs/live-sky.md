@@ -96,8 +96,10 @@ Open-Meteo current values every 10 minutes: `weather_code`, `cloud_cover`, `prec
   On Android 13 and up with a hardware canvas (the phone), `RainGlass` draws all rain in one AGSL pass
   over the recorded frame (FLEET-577): beads that grow and dry, runners that slide down in jerks and wipe a
   trail with small drops in it, each drop a lens that shows the live scene upside down and soft, and two
-  sheets of thin streaks. Technique after Steinrucken's "Heartfelt" (Shadertoy, 2017), own code. The
-  projector and older Android keep the CPU rain (`RainLayer`, `GlassDrops`). A debug skywall build takes
+  sheets of thin streaks. Technique after Steinrucken's "Heartfelt" (Shadertoy, 2017), own code. The PC
+  page draws the same rain with WebGL (`web/sky/src/rainglass.js`) on a canvas over the overlay; its drops
+  show the minute's composed picture. The projector, older Android and a page without WebGL keep the CPU
+  rain (`RainLayer`, `GlassDrops`). A debug skywall build takes
   `am broadcast -a com.gathin.skywall.SKY_DEBUG --ei code 65 --ei clouds 80` (code -1: real weather).
 - Snow: slow flakes.
 - Fog (codes 45, 48, or `visibility` under 1 km): fog layer weighted by `depth.png` (far is denser).
