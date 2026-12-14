@@ -169,6 +169,10 @@ A slow camera drift moves near land more than far land. `d` is `depth.png` (0 fa
 - On a snow picture (`make_packs.SNOW`) each animal standing on the field takes one depth, the median of its
   body (`layers.flat_bodies`, FLEET-597): the depth model gives its head and rim less depth than its middle,
   and the drift bent it by 3 to 5 px at 4K.
+- The main object's outline comes from a matte (`layers.snap_edges`, BiRefNet, SKY-76), not from the depth
+  model's soft edge. Inside the matte there is no sky, and the object's depth reaches the matte's edge. Outside
+  it, the object's depth spill falls back to the depth behind it. Before, the beak and the fur rim of a bird
+  stayed far while the body moved, and the drift showed a ghost copy of the edge.
 - The projector and the phone draw the warp as a mesh. Each vertex at `src` goes to
   `0.5 + (src - 0.5 - a * m(t) * d) / (1 - 2 a d)`, with `d` read at the vertex.
 

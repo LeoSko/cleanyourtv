@@ -1,5 +1,9 @@
 torch
 transformers
+# BiRefNet (layers.object_matte) loads its own code, which needs these.
+timm
+einops
+kornia
 opencv-python-headless
 pillow
 numpy

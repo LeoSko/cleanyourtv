@@ -231,8 +231,9 @@ def finish(
             print(f"{pack}: {name} graded, no edit kept the scene", flush=True)
             aligned = (day * GRADE[name]).round().astype(np.uint8)
         save_jpg(pack, name, aligned)
+    matte = layers.object_matte(day_image)
+    depth, sky = layers.snap_edges(layers.depth_map(day_image, sky), sky, matte)
     Image.fromarray(sky).save(pack / "sky.png")
-    depth = layers.depth_map(day_image, sky)
     if snow:
         depth = layers.flat_bodies(depth, sky)
     Image.fromarray(depth).save(pack / "depth.png")

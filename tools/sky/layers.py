@@ -6,11 +6,15 @@ import cv2
 import numpy as np
 import torch
 from PIL import Image, ImageOps
-from transformers import pipeline
+from transformers import AutoModelForImageSegmentation, pipeline
 
 # ADE20K has a "sky" class; the SegFormer B5 checkpoint is open and small enough to share the GPU.
 SEGMENTER = "nvidia/segformer-b5-finetuned-ade-640-640"
 DEPTH = "depth-anything/Depth-Anything-V2-Small-hf"
+# The main object's exact outline (fur, a beak): the depth model's edge cuts through it, so part of the object
+# stays far while the rest moves with the camera and leaves a ghost copy (SKY-76).
+MATTE = "ZhengPeng7/BiRefNet"
+MATTE_SIDE = 1024
 # A widened side must continue the picture beside it: the outpaint at times paints a stock mountain lake,
 # hands the blurred bands back, or copies the mirrored band it starts from (FLEET-366). Per side, at 1/8 size:
 # the overlap of its a*b* colours with the picture's edge band, its edge detail against that band's, and its
@@ -37,6 +41,13 @@ SNOW_NEAR = 0.04
 RIM_PX = 6
 RIM_COLOUR = 0.06
 RIM_BLUR = 8
+# The depth of the object's outline (layers.snap_edges): a matte pixel takes the object's depth from within
+# SNAP_PX mask pixels, and the object's depth spills SNAP_PX past the matte at most; a spill pixel is one within
+# SPILL of the object's depth there. A matte of under MATTE_MIN or over MATTE_MAX of the picture is no object.
+SNAP_PX = 12
+SPILL = 0.12
+MATTE_MIN = 0.003
+MATTE_MAX = 0.6
 # Land smaller than this, in mask pixels, is a speck in the sky.
 SPECK_PX = 25
 
@@ -114,6 +125,61 @@ def sky_coloured_rim(
         & (weight > 0.05)
         & (np.abs(colour - near).max(axis=-1) < RIM_COLOUR)
     )
+
+
+def object_matte(day: Image.Image) -> np.ndarray:
+    """The main object's matte at mask_size, 0 to 1; all 0 when the picture has no single main object.
+    On the CPU: the packs run it inside the ComfyUI session, and the edit model holds the VRAM. A wide picture
+    goes in two halves, so the square input does not squeeze it 3.5x."""
+    model = (
+        AutoModelForImageSegmentation.from_pretrained(MATTE, trust_remote_code=True)
+        .float()
+        .eval()
+    )
+    halves = 2 if day.width > 2 * day.height else 1
+    side = day.width // halves
+    parts = []
+    for k in range(halves):
+        half = day.convert("RGB").crop((k * side, 0, (k + 1) * side, day.height))
+        rgb = (
+            np.asarray(
+                half.resize((MATTE_SIDE, MATTE_SIDE), Image.BILINEAR), np.float32
+            )
+            / 255
+        )
+        x = torch.from_numpy(
+            (rgb - [0.485, 0.456, 0.406]) / [0.229, 0.224, 0.225]
+        ).permute(2, 0, 1)
+        with torch.no_grad():
+            parts.append(model(x[None].float())[-1].sigmoid()[0, 0].numpy())
+    w, h = mask_size(day)
+    matte = np.hstack(
+        [cv2.resize(p, (w // halves, h), interpolation=cv2.INTER_AREA) for p in parts]
+    )
+    share = float((matte > 0.5).mean())
+    return matte if MATTE_MIN <= share <= MATTE_MAX else np.zeros_like(matte)
+
+
+def snap_edges(
+    depth: np.ndarray, sky: np.ndarray, matte: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """The depth and sky mask with the object's outline taken from the matte, in a band of SNAP_PX on each
+    side of its edge: a rim pixel inside it that the depth model left SPILL or more farther than the object
+    near it takes the object's depth and is no sky; a pixel just outside it within SPILL of that depth falls
+    back to what lies behind. The rest of the picture keeps its depth. Both at mask_size, 8-bit."""
+    inside = matte > 0.5
+    if not inside.any():
+        return depth, sky
+    reach = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * SNAP_PX + 1,) * 2)
+    near = cv2.dilate(np.where(inside, depth, 0).astype(np.uint8), reach).astype(
+        np.int16
+    )
+    rim = inside & ~cv2.erode(inside.astype(np.uint8), reach).astype(bool)
+    fallen = rim & (depth < near - SPILL * 255)
+    behind = cv2.erode(np.where(inside, 255, depth).astype(np.uint8), reach)
+    spill = ~inside & (near > 0) & (np.abs(depth - near) <= SPILL * 255)
+    snapped = np.where(fallen, near, np.where(spill, behind, depth)).astype(np.uint8)
+    return snapped, np.where(rim, 0, sky).astype(np.uint8)
 
 
 def flat_bodies(depth: np.ndarray, sky: np.ndarray) -> np.ndarray:

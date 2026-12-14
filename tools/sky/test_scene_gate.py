@@ -45,6 +45,9 @@ def run(tmp_path, monkeypatch, same: bool, sun: bool = False):
     sky = np.full((54, 96), 255, np.uint8)
     monkeypatch.setattr(make_packs.layers, "sky_mask", lambda _image: sky)
     monkeypatch.setattr(make_packs.layers, "depth_map", lambda _image, _sky: sky)
+    monkeypatch.setattr(
+        make_packs.layers, "object_matte", lambda image: np.zeros(image.size[::-1])
+    )
     server = Editor(day)
     make_packs.finish(tmp_path, day, "day.jpg", server)
     return np.asarray(day, np.float32), server
@@ -65,7 +68,9 @@ def test_an_edit_with_the_same_scene_is_kept_at_the_first_seed(tmp_path, monkeyp
     assert np.abs(night - day).mean() < 12
 
 
-def test_a_dawn_or_dusk_edit_that_paints_a_sun_gives_the_graded_photo(tmp_path, monkeypatch):
+def test_a_dawn_or_dusk_edit_that_paints_a_sun_gives_the_graded_photo(
+    tmp_path, monkeypatch
+):
     day, server = run(tmp_path, monkeypatch, same=True, sun=True)
     sunless = len(make_packs.SUNLESS)
     assert server.edits == make_packs.TRIES * sunless + len(make_packs.GRADE) - sunless
@@ -73,7 +78,6 @@ def test_a_dawn_or_dusk_edit_that_paints_a_sun_gives_the_graded_photo(tmp_path, 
     assert np.abs(dusk - day * make_packs.GRADE["dusk"]).mean() < 12
     night = np.asarray(Image.open(tmp_path / "night_4k.jpg"), np.float32)
     assert np.abs(night - day).mean() < 12, "a night edit is not asked about the sun"
-
 
 
 def test_megaptera_edits_with_another_scene_are_rejected(monkeypatch):

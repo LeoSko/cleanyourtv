@@ -14,13 +14,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import make_packs
 
 
+def masks(monkeypatch, sky_mask):
+    """The pack's masks with no model: sky_mask gives the sky, the depth is the sky, no object matte."""
+    monkeypatch.setattr(make_packs.layers, "sky_mask", sky_mask)
+    monkeypatch.setattr(make_packs.layers, "depth_map", lambda _image, sky: sky)
+    monkeypatch.setattr(
+        make_packs.layers, "object_matte", lambda image: np.zeros(image.size[::-1])
+    )
+
+
 def test_a_still_pack_gets_graded_variants_of_the_photo(tmp_path, monkeypatch):
     rng = np.random.default_rng(1)
     noise = (rng.random((27, 48, 3)) * 255).astype(np.uint8)
     day = Image.fromarray(noise).resize((384, 216), Image.BILINEAR)
     no_sky = np.zeros((54, 96), np.uint8)
-    monkeypatch.setattr(make_packs.layers, "sky_mask", lambda _image: no_sky)
-    monkeypatch.setattr(make_packs.layers, "depth_map", lambda _image, _sky: no_sky)
+    masks(monkeypatch, lambda _image: no_sky)
     for name in make_packs.GRADE:
         Image.new("RGB", day.size, "red").save(tmp_path / f"{name}.jpg")
 
@@ -36,24 +44,29 @@ def test_a_still_pack_gets_graded_variants_of_the_photo(tmp_path, monkeypatch):
     assert night < 0.6 * photo.mean()
 
 
-def test_the_still_decision_holds_when_a_later_mask_reads_over_the_line(tmp_path, monkeypatch):
+def test_the_still_decision_holds_when_a_later_mask_reads_over_the_line(
+    tmp_path, monkeypatch
+):
     # FLEET-372: DiwaliLamps read under 2 % sky on one run and over it on the next
     day = Image.new("RGB", (384, 216), "gray")
-    masks = iter([np.zeros((54, 96), np.uint8), np.full((54, 96), 255, np.uint8)])
-    monkeypatch.setattr(make_packs.layers, "sky_mask", lambda _image: next(masks))
-    monkeypatch.setattr(make_packs.layers, "depth_map", lambda _image, sky: sky)
+    skies = iter([np.zeros((54, 96), np.uint8), np.full((54, 96), 255, np.uint8)])
+    masks(monkeypatch, lambda _image: next(skies))
     make_packs.finish(tmp_path, day, "", None)
     first = json.loads((tmp_path / "scene.json").read_text())
-    make_packs.finish(tmp_path, day, "", None)  # server None: an AI edit would fail here
+    make_packs.finish(
+        tmp_path, day, "", None
+    )  # server None: an AI edit would fail here
     second = json.loads((tmp_path / "scene.json").read_text())
-    assert (first["still"], second["still"], second["rev"]) == (True, True, 2), (first, second)
+    assert (first["still"], second["still"], second["rev"]) == (True, True, 2), (
+        first,
+        second,
+    )
 
 
 def test_a_pack_with_sky_records_that_it_is_not_still(tmp_path, monkeypatch):
     day = Image.new("RGB", (384, 216), "gray")
     for name in make_packs.GRADE:
         Image.new("RGB", day.size, "red").save(tmp_path / f"{name}.jpg")
-    monkeypatch.setattr(make_packs.layers, "sky_mask", lambda _image: np.full((54, 96), 255, np.uint8))
-    monkeypatch.setattr(make_packs.layers, "depth_map", lambda _image, sky: sky)
+    masks(monkeypatch, lambda _image: np.full((54, 96), 255, np.uint8))
     make_packs.finish(tmp_path, day, "", None)
     assert json.loads((tmp_path / "scene.json").read_text())["still"] is False
