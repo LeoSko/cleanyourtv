@@ -2,8 +2,8 @@
 """Draws each projector app's logo in the style of each sky pack and publishes the sets (FLEET-501).
 
 The launcher posts its apps with their own icons to the bridge (tg-intel data/tv/apps). For each pack, the
-shown one first, P-H3-Image redraws every app's logo (Picture 1) from the materials, light and colours of
-the pack's day picture (Picture 2) as a die-cut sticker (a white then a thin dark outline) on a flat
+shown one first, Ideogram 4.6 Dev redraws every app's logo (image 1) from the materials, light and colours of
+the pack's day picture (image 2) as a die-cut sticker (a white then a thin dark outline) on a flat
 white ground; the ground is cut away and the set goes to
 data/tv/sky/icons/<pack>/ with index.json {package: hash}. The launcher shows the set of the pack on screen.
 
@@ -35,11 +35,11 @@ from publish import HOST, REMOTE
 TV = REMOTE.rsplit("/", 1)[0]
 log = logging.getLogger("make_icons")
 PROMPT = (
-    "Edit <Picture 1>. Redraw the app logo of Picture 1 as a new app icon that belongs to the scene of"
-    " <Picture 2>. Keep the symbol's shape clearly recognisable, and any letters of the logo as they are."
+    "Redraw the app logo of image 1 as a new app icon that belongs to the scene of"
+    " image 2. Keep the symbol's shape clearly recognisable, and any letters of the logo as they are."
     " Make the symbol from the materials of the scene with the logo's own bright colours, simple bold shapes,"
     " and a thick clean white outline around the whole object like a die-cut sticker, then a thin dark"
-    " outline, so it stands out from Picture 2. Draw only the symbol: no square tile, plate or piece of the"
+    " outline, so it stands out from image 2. Draw only the symbol: no square tile, plate or piece of the"
     " scene behind it; the white background shows around it and through any hole or ring of it. One centred"
     " object on a plain flat pure white background, no shadow, no added text."
 )
@@ -50,8 +50,10 @@ YOUTUBE = "org.smarttube.beta"
 # The edit's canvas, and the side of a published icon (the launcher draws it at most about 200 px high).
 CANVAS = (1024, 1024)
 SIDE = 256
-SEEDS = (11, 23, 37)
-# ComfyUI's P-H3 edit needs about this much free VRAM; with less it crawls past the 15 min of a run. A job
+# Ideogram 4.6 Dev draws a square logo (a folder, a tile) as a square more often than P-H3 did: 6 seeds bring
+# ChoptaTrek's set to 17 of 20 clean cut-outs (SKY-75).
+SEEDS = (11, 23, 37, 49, 61, 73)
+# ComfyUI's Ideogram 4.6 edit needs about this much free VRAM; with less it crawls past the 15 min of a run. A job
 # outside the broker (the kizforge librarian's sheetsage) can hold the rest, so the timer tries again later.
 FREE_MIB = 12000
 # The white ground: a border pixel this far (RGB distance) from white is part of the logo.
@@ -220,7 +222,7 @@ def flaws(icon: Image.Image, pkg: str = "") -> list[str]:
 
 
 def logo_input(icon: Path, work: Path) -> Path:
-    """The app's own icon on a white square, the edit's Picture 1."""
+    """The app's own icon on a white square, the edit's image 1."""
     out = work / f"in-{icon.stem}.png"
     square = Image.new("RGB", (512, 512), "white")
     own = Image.open(icon).convert("RGBA").resize((384, 384), Image.LANCZOS)
@@ -263,7 +265,9 @@ def draw(
             drawn[pkg] = listed[pkg]["sha"]
             for seed in SEEDS:
                 icon = cut_out(
-                    server.edit(uploaded, PROMPT, seed, 1.0, out=CANVAS, refs=(ref,)),
+                    server.edit(
+                        uploaded, PROMPT, seed, 1.0, out=CANVAS, refs=(ref,), magic=True
+                    ),
                     pkg,
                 )
                 if icon is not None:
