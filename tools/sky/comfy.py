@@ -1,4 +1,4 @@
-"""Time-of-day edits of one picture with P-H3-Image on the home PC's ComfyUI (docs/live-sky.md).
+"""Time-of-day edits of one picture with Ideogram 4.6 Dev on the home PC's ComfyUI (docs/live-sky.md).
 
 ComfyUI runs on Windows (E:\\git\\ComfyUI_windows_portable); this module starts it for a batch (or adopts one already up), sends one
 graph per edit over its HTTP API and stops it again, so its VRAM is free for games between runs.
@@ -17,10 +17,8 @@ PORTABLE = Path(os.getenv("SKY_COMFY_DIR", "/mnt/e/git/ComfyUI_windows_portable"
 PORT = 8188
 # The systemd user timer has no Windows PATH: call the Windows tools by their full paths.
 SYSTEM32 = Path("/mnt/c/Windows/System32")
-# The 8-step grid from PrunaAI/P-H3-Image-Comfy workflows/p-h3-image_edit.json.
-SIGMAS = (
-    "1.0, 0.984753, 0.967905, 0.951688, 0.925372, 0.881923, 0.810083, 0.528718, 0.0"
-)
+# The sampler of ComfyUI's Ideogram 4.6 image edit template: 12 steps, no CFG, Ideogram4Scheduler settings.
+SCHEDULE = {"steps": 12, "mu": 1.25, "std": 2.25, "alpha": 0.25}
 KEEP = (
     " Keep every object, the framing, the camera position and the composition exactly as they are."
     " Add nothing that is not in the photograph: no buildings, houses, city, street lights, land or animals."
@@ -31,17 +29,17 @@ NO_SKY_BODIES = " No sun disc, no moon and no stars in the sky."
 UPSCALER = "RealESRGAN_x4plus.safetensors"
 # The launcher draws the real sun, moon and stars: the variants only carry the light and the mood.
 PROMPTS = {
-    "dawn": "Edit <Picture 1>. The same photograph at sunrise. The sun is just below the left edge of the"
+    "dawn": "The same photograph at sunrise. The sun is just below the left edge of the"
     " frame, so warm golden light comes from the left and long soft shadows fall to the right. The sky"
     " is pale pink and orange near the horizon." + NO_SKY_BODIES + KEEP,
-    "dusk": "Edit <Picture 1>. The same photograph in the evening, at the end of the day. Warm orange light"
+    "dusk": "The same photograph in the evening, at the end of the day. Warm orange light"
     " comes low from the right, so long shadows fall to the left. The sky glows orange and red near the"
     " horizon." + KEEP,
-    "blue": "Edit <Picture 1>. The same photograph at blue hour, twenty minutes after sunset. Deep blue sky"
+    "blue": "The same photograph at blue hour, twenty minutes after sunset. Deep blue sky"
     " with a faint warm glow at the horizon, cool blue shading, and street lights and windows that just"
     " came on, only where the photograph already has them." + NO_SKY_BODIES + KEEP,
-    "night": "Edit <Picture 1>. The same photograph late at night under a clear starless sky. Dark navy"
-    " sky, and the land in cool, desaturated blue-grey moonlight: rocks, plants and ground lose their"
+    "night": "The same photograph late at night. Dark navy sky with no stars, the clouds"
+    " exactly where the photograph has them, only darker, and the land in cool, desaturated blue-grey moonlight: rocks, plants and ground lose their"
     " daytime colour and no red or orange glow remains on them. Warm lit windows, street lights and"
     " lamps only where the photograph already has them. Unlit nature stays dark."
     + NO_SKY_BODIES
@@ -51,7 +49,7 @@ PROMPTS = {
 # size, and paints the sides itself. Given a 32:9 canvas with blurred sides instead, it handed the blur back
 # for every seed (FLEET-378).
 OUTPAINT = (
-    "Edit <Picture 1>. The same photograph as a much wider panorama, twice as wide: the whole of Picture 1 in"
+    "The same photograph as a much wider panorama, twice as wide: the whole of image 1 in"
     " the middle at the same size, and the scene continued to the left and right as one natural wide"
     " photograph with the same camera, light, colours and season. New shapes, not mirror images."
 )
@@ -60,7 +58,7 @@ OUTPAINT_SIZE = (2048, 576)
 # The day variant of a photo taken at sunrise, sunset or night: otherwise the screens show it all day.
 # It names no sun at all, and so leaves out KEEP: any mention of the sun, even "no sun", paints one in.
 DAYLIGHT = (
-    "Edit <Picture 1>. The same photograph at noon on a bright clear day. Even, neutral white daylight"
+    "The same photograph at noon on a bright clear day. Even, neutral white daylight"
     " falls on the scene from above, so shadows are short and the light is cool, with no golden or warm"
     " tone. The sky is a clean, even blue, with white clouds where the photograph has clouds. No pink, orange or purple tint remains on the sky, water or land."
     " Keep every object, the framing, the camera position and the composition exactly as they are."
@@ -203,36 +201,31 @@ class Comfy:
         raise RuntimeError("ComfyUI run took over 15 min")
 
 
-# The fixed nodes of the edit graph: the P-H3 weights and the 8-step sampler.
+# The fixed nodes of the edit graph: ideogram-ai/Ideogram-4.6-dev-Comfy int8 weights, the Flux.2 VAE.
 MODELS = {
     "unet": {
         "class_type": "UNETLoader",
         "inputs": {
-            "unet_name": "p-h3-image_w4a8.safetensors",
+            "unet_name": "ideogram_4.6_int8_convrot.safetensors",
             "weight_dtype": "default",
         },
-    },
-    "shift": {
-        "class_type": "MiniMaxH3SigmaShift",
-        "inputs": {"model": ["unet", 0], "shift_video": 1.0, "shift_audio": 1.0},
     },
     "clip": {
         "class_type": "CLIPLoader",
         "inputs": {
-            "clip_name": "p-h3-image_text_encoder_w4a8.safetensors",
-            "type": "minimax",
+            "clip_name": "qwen3vl_8b_int8_convrot.safetensors",
+            "type": "ideogram4",
             "device": "default",
         },
     },
     "vae": {
         "class_type": "VAELoader",
-        "inputs": {"vae_name": "p-h3-image_vae_int8_convrot.safetensors"},
+        "inputs": {"vae_name": "flux2-vae.safetensors"},
     },
     "sampler": {
         "class_type": "KSamplerSelect",
         "inputs": {"sampler_name": "euler"},
     },
-    "sigmas": {"class_type": "ManualSigmas", "inputs": {"sigmas": SIGMAS}},
 }
 
 
@@ -244,9 +237,15 @@ def graph(
     size: tuple[int, int] | None = None,
     out: tuple[int, int] | None = None,
     refs: tuple[str, ...] = (),
+    magic: bool = False,
 ) -> dict:
-    """The workflow of p-h3-image_edit.json without the prompt upsampler, in ComfyUI's API format. refs:
-    uploaded pictures the prompt names <Picture 2>, <Picture 3>, ...
+    """ComfyUI's Ideogram 4.6 image edit template without the snapback, in ComfyUI's API format. The uploaded
+    picture, scaled to megapixels, is image 1; refs are image 2, 3, ... of the prompt. The output has the size
+    of image 1, or out.
+
+    With magic, the magic prompt LoRA rewrites the prompt into the caption Ideogram 4.6 was trained on, reading
+    the images too: the drawn logos take on the scene's materials only so. The relights go without it: with it
+    a dusk paints the snow red (SKY-75).
 
     With size, Real-ESRGAN x4 upscales the edit and Lanczos brings it to exactly that size: an edit of a
     wide picture comes out near 5300x1500, under the 7680x2160 of two 4K screens.
@@ -263,21 +262,23 @@ def graph(
                 "resolution_steps": 32,
             },
         },
+        "text": {
+            "class_type": "CLIPTextEncode",
+            "inputs": {"clip": ["clip", 0], "text": prompt},
+        },
         "cond": {
-            "class_type": "PH3ImageConditioning",
+            "class_type": "ReferenceMultiLatent",
             "inputs": {
-                "clip": ["clip", 0],
+                "positive": ["text", 0],
                 "vae": ["vae", 0],
-                "images.image_1": ["scale", 0],
-                "prompt": prompt,
-                "width": out[0] if out else 0,
-                "height": out[1] if out else 0,
+                "resolution": "keep resolution",
+                "images.image0": ["scale", 0],
             },
         },
         "noise": {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}},
         "guider": {
             "class_type": "BasicGuider",
-            "inputs": {"model": ["shift", 0], "conditioning": ["cond", 0]},
+            "inputs": {"model": ["unet", 0], "conditioning": ["cond", 0]},
         },
         "run": {
             "class_type": "SamplerCustomAdvanced",
@@ -286,7 +287,7 @@ def graph(
                 "guider": ["guider", 0],
                 "sampler": ["sampler", 0],
                 "sigmas": ["sigmas", 0],
-                "latent_image": ["cond", 1],
+                "latent_image": ["cond", 2],
             },
         },
         "decode": {
@@ -295,13 +296,76 @@ def graph(
         },
         "save": save_node(["decode", 0]),
     }
-    for n, ref in enumerate(refs, start=2):
+    if out:
+        nodes["empty"] = {
+            "class_type": "EmptyFlux2LatentImage",
+            "inputs": {"width": out[0], "height": out[1], "batch_size": 1},
+        }
+        nodes["run"]["inputs"]["latent_image"] = ["empty", 0]
+        nodes["sigmas"] = sigmas_node(out[0], out[1])
+    else:
+        nodes["dims"] = {"class_type": "GetImageSize", "inputs": {"image": ["scale", 0]}}
+        nodes["sigmas"] = sigmas_node(["dims", 0], ["dims", 1])
+    for n, ref in enumerate(refs, start=1):
         nodes[f"ref{n}"] = {"class_type": "LoadImage", "inputs": {"image": ref}}
-        nodes["cond"]["inputs"][f"images.image_{n}"] = [f"ref{n}", 0]
+        nodes[f"grid{n}"] = {
+            "class_type": "ResizeImageMaskNode",
+            "inputs": {
+                "input": [f"ref{n}", 0],
+                "resize_type": "stretch to multiple",
+                "resize_type.multiple": 32,
+                "scale_method": "lanczos",
+            },
+        }
+        nodes["cond"]["inputs"][f"images.image{n}"] = [f"grid{n}", 0]
+    if magic:
+        nodes |= magic_nodes(nodes, prompt, seed)
     if size:
         nodes |= upscale_nodes(["decode", 0], size)
         nodes["save"] = save_node(["fit", 0])
     return nodes
+
+
+def magic_nodes(nodes: dict, prompt: str, seed: int) -> dict:
+    """The magic prompt over the graph's reference images, its caption fed to the text encoder without the LoRA."""
+    images = {
+        f"images.image{int(k.removeprefix('images.image')) + 1}": v
+        for k, v in nodes["cond"]["inputs"].items()
+        if k.startswith("images.image")
+    }
+    nodes["text"]["inputs"]["text"] = ["magic", 0]
+    return {
+        "lora": {
+            "class_type": "LoraLoader",
+            "inputs": {
+                "model": ["unet", 0],
+                "clip": ["clip", 0],
+                "lora_name": "qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+                "strength_model": 0.0,
+                "strength_clip": 1.0,
+            },
+        },
+        "magic": {
+            "class_type": "Ideogram46MagicPrompt",
+            "inputs": {
+                "clip": ["lora", 1],
+                "prompt": prompt,
+                "seed": seed,
+                "max_length": 2048,
+                "temperature": 0.7,
+                "top_k": 20,
+                "top_p": 0.8,
+                **images,
+            },
+        },
+    }
+
+
+def sigmas_node(width, height) -> dict:
+    return {
+        "class_type": "Ideogram4Scheduler",
+        "inputs": {"width": width, "height": height, **SCHEDULE},
+    }
 
 
 def save_node(image: list) -> dict:

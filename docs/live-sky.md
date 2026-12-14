@@ -227,8 +227,13 @@ weather layers, the star twinkle and the motion (see Motion) animate on top, and
 `tools/sky/` runs on the home PC once a day, and only when no game runs (ollama-gate `running_game()`):
 
 1. Get the Bing archive pictures the launcher can show.
-2. For each new picture: four edits with P-H3-Image (w4a8, ComfyUI), the sky mask, the depth map, and the
-   alignment of each variant onto the original.
+2. For each new picture: four edits with Ideogram 4.6 Dev (int8, ComfyUI v0.48), the sky mask, the depth
+   map, and the alignment of each variant onto the original. `tools/sky/comfy.py` builds the graph of ComfyUI's
+   Ideogram 4.6 image edit template: the picture and any reference images go in as reference latents
+   (image 1, image 2, ...), 12 steps with no CFG and no snapback. A relight is a 4 MP edit that Real-ESRGAN
+   brings to 4K: as sharp as an 8 MP edit at under half the time (80-100 s against 200-230 s on the
+   RTX 5070 Ti; a Q6_K GGUF took 579 s at 8 MP). The relights send the prompt as written; the logos go
+   through the magic prompt (below).
 3. Upload the pack to contabo.
 
 ## App icons
@@ -237,13 +242,14 @@ The projector's Home tiles show each app's logo drawn again for the picture that
 
 1. Home sends its apps and their own icons (256 px PNG) to `POST /api/tv/device/apps` when the list of
    apps changes. tg-intel keeps them in `data/tv/apps/`.
-2. `tools/sky/make_icons.py` draws each logo with P-H3-Image: Picture 1 is the app's icon on white,
-   Picture 2 is the pack's day picture. The logo is a die-cut sticker (thick white, then thin dark
+2. `tools/sky/make_icons.py` draws each logo with Ideogram 4.6 Dev: image 1 is the app's icon on white,
+   image 2 is the pack's day picture. The magic prompt rewrites the prompt with both pictures in view, so
+   the logo takes on the scene's materials. The logo is a die-cut sticker (thick white, then thin dark
    outline), so it stands out from the picture (owner pick, 2026-12-03). The white ground is cut away (only ground joined to the border),
    and so is a round white blob inside the logo: the ground seen through a ring (FLEET-686).
-   A seed with no clean cut-out gives way to the next of 3: a logo that fills 0.8 of its box or has an opaque
+   A seed with no clean cut-out gives way to the next of 6: a logo that fills 0.8 of its box or has an opaque
    edge on 3 sides is a square of scenery (YouTube's rounded rectangle excepted). An app with no clean cut-out
-   in 3 seeds is recorded and shows its own icon until its app or the prompt changes.
+   in 6 seeds is recorded and shows its own icon until its app or the prompt changes.
    `tools/sky/test_icons.py <folder>` checks a published set icon by icon.
 3. The set goes to `data/tv/sky/icons/<pack>/`: `<package>.png`, `index.json` {package: icon hash} for
    the launcher, and `drawn.json` {package: app icon hash} for the next run.

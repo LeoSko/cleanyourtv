@@ -11,7 +11,9 @@ import numpy as np
 from PIL import Image
 from vision import same_scene, shows_sun
 
-EDIT_MEGAPIXELS = 8.0
+# Ideogram 4.6 Dev on the 16 GB card (SKY-75): a 4 MP edit takes 80-100 s, an 8 MP one 200-230 s, with the
+# same detail once Real-ESRGAN brings the 4 MP edit to the day picture's size. 2 MP paints artifacts.
+EDIT_MEGAPIXELS = 4.0
 # An edit that re-frames the scene ghosts in the blend; the night's own ECC sits near 0.55-0.6. Under 0.5
 # the vision model passed only Megaptera's dusk at 0.454, another pose of the whale with a painted sun, and
 # 5 of 6 edits there were another scene; its dawn at 0.482 showed a whale body and two suns (FLEET-413).
@@ -77,7 +79,11 @@ def best_edit(
             Image.open(
                 io.BytesIO(
                     server.edit(
-                        uploaded, prompt, seed + 10 * attempt, EDIT_MEGAPIXELS, size
+                        uploaded,
+                        prompt,
+                        seed + 10 * attempt,
+                        EDIT_MEGAPIXELS,
+                        size or (day.shape[1], day.shape[0]),
                     )
                 )
             ).convert("RGB")
