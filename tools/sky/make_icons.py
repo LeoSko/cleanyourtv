@@ -50,7 +50,7 @@ YOUTUBE = "org.smarttube.beta"
 # The edit's canvas, and the side of a published icon (the launcher draws it at most about 200 px high).
 CANVAS = (1024, 1024)
 SIDE = 256
-# Ideogram 4.6 Dev draws a square logo (a folder, a tile) as a square more often than P-H3 did: 6 seeds bring
+# Ideogram 4.6 Dev draws a square logo (a folder, a tile) as a square more often than the model before: 6 seeds bring
 # ChoptaTrek's set to 17 of 20 clean cut-outs (SKY-75).
 SEEDS = (11, 23, 37, 49, 61, 73)
 # ComfyUI's Ideogram 4.6 edit needs about this much free VRAM; with less it crawls past the 15 min of a run. A job
