@@ -1,8 +1,7 @@
 """The pack's masks with no model, for the tests of make_packs.finish."""
 
-import numpy as np
-
 import make_packs
+import numpy as np
 
 
 def masks(monkeypatch, sky_mask):
