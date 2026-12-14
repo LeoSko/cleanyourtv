@@ -160,6 +160,15 @@ def object_matte(day: Image.Image) -> np.ndarray:
     return matte if MATTE_MIN <= share <= MATTE_MAX else np.zeros_like(matte)
 
 
+def far_rim(depth: np.ndarray, inside: np.ndarray):
+    """The edge band of the object (inside: the matte over 0.5): its kernel, the object's nearest depth in
+    reach of each pixel, its rim pixels inside the matte, and the rim pixels SPILL or more farther than that."""
+    reach = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * SNAP_PX + 1,) * 2)
+    near = cv2.dilate(np.where(inside, depth, 0).astype(np.uint8), reach)
+    rim = inside & ~cv2.erode(inside.astype(np.uint8), reach).astype(bool)
+    return reach, near.astype(np.int16), rim, rim & (depth < near - SPILL * 255)
+
+
 def snap_edges(
     depth: np.ndarray, sky: np.ndarray, matte: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -170,12 +179,7 @@ def snap_edges(
     inside = matte > 0.5
     if not inside.any():
         return depth, sky
-    reach = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * SNAP_PX + 1,) * 2)
-    near = cv2.dilate(np.where(inside, depth, 0).astype(np.uint8), reach).astype(
-        np.int16
-    )
-    rim = inside & ~cv2.erode(inside.astype(np.uint8), reach).astype(bool)
-    fallen = rim & (depth < near - SPILL * 255)
+    reach, near, rim, fallen = far_rim(depth, inside)
     behind = cv2.erode(np.where(inside, 255, depth).astype(np.uint8), reach)
     spill = ~inside & (near > 0) & (np.abs(depth - near) <= SPILL * 255)
     snapped = np.where(fallen, near, np.where(spill, behind, depth)).astype(np.uint8)

@@ -13,7 +13,6 @@ import sys
 import threading
 from pathlib import Path
 
-import cv2
 import numpy as np
 from PIL import Image
 
@@ -21,17 +20,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import layers
 import make_packs
 from publish import HOST, REMOTE
-
-
-def far_rim(depth: np.ndarray, matte: np.ndarray) -> int:
-    """Rim pixels inside the matte that are SPILL or more farther than the object near them."""
-    inside = matte > 0.5
-    reach = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * layers.SNAP_PX + 1,) * 2)
-    near = cv2.dilate(np.where(inside, depth, 0).astype(np.uint8), reach).astype(
-        np.int16
-    )
-    rim = inside & ~cv2.erode(inside.astype(np.uint8), reach).astype(bool)
-    return int((rim & (depth < near - layers.SPILL * 255)).sum())
 
 
 pid = sys.argv[1]
@@ -44,8 +32,16 @@ live = subprocess.run(
     ["ssh", HOST, f"cat {REMOTE}/{pid}/depth.png"], capture_output=True, check=True
 ).stdout
 matte = layers.object_matte(Image.open(pack / "day_4k.jpg").convert("RGB"))
-before = far_rim(np.asarray(Image.open(pack / "depth.orig.png").convert("L")), matte)
-after = far_rim(np.asarray(Image.open(io.BytesIO(live)).convert("L")), matte)
+before = int(
+    layers.far_rim(
+        np.asarray(Image.open(pack / "depth.orig.png").convert("L")), matte > 0.5
+    )[3].sum()
+)
+after = int(
+    layers.far_rim(np.asarray(Image.open(io.BytesIO(live)).convert("L")), matte > 0.5)[
+        3
+    ].sum()
+)
 SKY = Path(__file__).resolve().parents[2] / "web/sky"
 sys.path.insert(0, str(SKY))
 spec = importlib.util.spec_from_file_location("psnr_check", SKY / "psnr-check.py")
@@ -76,7 +72,8 @@ finally:
 box = tuple(map(int, sys.argv[2:6])) if len(sys.argv) >= 6 else (0, 0, pc.W, pc.H)
 saved = pack / "drift-still.png"
 Image.fromarray(shot[box[1] : box[3], box[0] : box[2]]).save(saved)
-print(f"{pid}: still at max drift: {saved}")
-print(f"{pid}: object rim pixels left far: before {before}, live {after}")
+sys.stdout.write(
+    f"{pid}: still at max drift: {saved}\n{pid}: object rim pixels left far: before {before}, live {after}\n"
+)
 # The snap raises the rim, so the near depth the live map reads is higher still: some rim stays "far" to it.
 sys.exit(0 if before > 0 and after * 10 <= before else 1)
