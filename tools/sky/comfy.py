@@ -304,7 +304,10 @@ def graph(
         nodes["run"]["inputs"]["latent_image"] = ["empty", 0]
         nodes["sigmas"] = sigmas_node(out[0], out[1])
     else:
-        nodes["dims"] = {"class_type": "GetImageSize", "inputs": {"image": ["scale", 0]}}
+        nodes["dims"] = {
+            "class_type": "GetImageSize",
+            "inputs": {"image": ["scale", 0]},
+        }
         nodes["sigmas"] = sigmas_node(["dims", 0], ["dims", 1])
     for n, ref in enumerate(refs, start=1):
         nodes[f"ref{n}"] = {"class_type": "LoadImage", "inputs": {"image": ref}}
