@@ -57,30 +57,26 @@ def ask_vision(question: str, *images: Image.Image) -> str:
             time.sleep(5)
 
 
-def vision_says(answer: str, question: str, *images: Image.Image) -> bool:
-    """Whether the local vision model's answer about the images starts with answer."""
-    return ask_vision(question, *images).startswith(answer)
+# The questions of in_daylight and from_above.
+DAYLIGHT = (
+    "When was this photo taken? Look at the light in the sky and on the land. Answer with one word:"
+    " day (sun well above the horizon, daylight), sunrise, sunset, twilight (blue hour), or night."
+)
+FROM_ABOVE = (
+    "Is this photo taken looking straight down from above (an aerial or drone view onto the ground or"
+    " the sea), so that the whole picture is about one distance from the camera? Answer yes or no."
+)
 
 
 def in_daylight(image: Image.Image) -> bool:
     """Whether the photo shows full day, by the local vision model; a sunrise photo would look early all day."""
-    return vision_says(
-        "day",
-        "When was this photo taken? Look at the light in the sky and on the land. Answer with one word:"
-        " day (sun well above the horizon, daylight), sunrise, sunset, twilight (blue hour), or night.",
-        image,
-    )
+    return ask_vision(DAYLIGHT, image).startswith("day")
 
 
 def from_above(image: Image.Image) -> bool:
     """Whether the photo looks straight down from above, by the local vision model: an aerial or drone view
     is one distance from the camera. On ten known packs it named only the bridge from above (SKY-78)."""
-    return vision_says(
-        "yes",
-        "Is this photo taken looking straight down from above (an aerial or drone view onto the ground or"
-        " the sea), so that the whole picture is about one distance from the camera? Answer yes or no.",
-        image,
-    )
+    return ask_vision(FROM_ABOVE, image).startswith("yes")
 
 
 def same_scene(day: np.ndarray, variant: np.ndarray) -> bool:
