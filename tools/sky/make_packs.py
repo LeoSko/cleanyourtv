@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 from urllib.error import HTTPError
 
+import cv2
 import numpy as np
 from PIL import Image, ImageFilter, ImageOps
 
@@ -30,7 +31,7 @@ import make_icons
 from bing import pictures, source_image
 from edits import SUNLESS, TRIES, best_edit
 from publish import upload
-from vision import in_daylight
+from vision import from_above, in_daylight
 
 WORK = Path(os.getenv("SKY_WORK_DIR", Path.home() / ".cache/cleanyourtv-sky"))
 # The home-pc GPU broker (FLEET-353): the sky packs take the GPU last (priority 6), for ComfyUI's edit
@@ -65,6 +66,8 @@ GPU_WAIT_S = 30 * 60
 # The quick packs: a new picture in the light of each time with no AI, published before the GPU wait, so the
 # screens show the day's picture within minutes even when ollama or a batch holds the GPU for hours (FLEET-487).
 QUICK = WORK / ".quick"
+# The depth of all land on a photo from straight above: one distance, so the drift moves it as one piece.
+FLAT_DEPTH = 128
 VARIANTS = ("day", *comfy.PROMPTS)
 # Snow scenes: the sky segmenter has no snow class, so only the sky above the land counts (layers.open_sky).
 # Sky seen under land (through leaves, a window or an arch) is real elsewhere, so the cut is per picture.
@@ -206,11 +209,24 @@ def finish(
     snow = (pack.parent.name if pack.name == "wide" else pack.name) in SNOW
     if snow:
         sky = layers.open_sky(sky, day_image)
+    else:
+        # Land by the depth model is no sky; the rest of the segmenter's land, its islands in a backdrop, is.
+        land = layers.near_land(sky, day_image).astype(np.uint8)
+        sky = cv2.GaussianBlur((1 - land) * 255, (0, 0), layers.SKY_BLUR)
     old = pack / "scene.json"
     prev = json.loads(old.read_text()) if old.is_file() else {}
     # The first run decides still once per pack: near MIN_SKY the mask of one run (GPU) read under it and
     # the next (CPU) over it, and each flip repainted the variants (FLEET-372).
     still = prev.get("still", float(sky.mean()) / 255 < MIN_SKY)
+    # A photo from straight above (SommaroyBridge) is one distance from the camera, and the depth model
+    # still drew a slope and a ridge on its sea, which moved like rubber in the drift (SKY-78). The vision
+    # model decides once per pack, on the full pack's run: the quick pack has no vision model.
+    main = pack.parent / "scene.json" if pack.name == "wide" else None
+    flat = prev.get("flat")
+    if flat is None and main is not None and main.is_file():
+        flat = json.loads(main.read_text()).get("flat")
+    if flat is None and server is not None and not graded:
+        flat = from_above(day_image)
     for seed, (name, prompt) in enumerate(comfy.PROMPTS.items(), start=1):
         # A still pack drops the AI variants an earlier run made.
         if still or graded:
@@ -236,6 +252,8 @@ def finish(
     Image.fromarray(sky).save(pack / "sky.png")
     if snow:
         depth = layers.flat_bodies(depth, sky)
+    if flat:
+        depth = np.where(depth > 0, FLAT_DEPTH, 0).astype(np.uint8)
     Image.fromarray(depth).save(pack / "depth.png")
     rev = prev.get("rev", 0) + 1
     old.write_text(
@@ -245,6 +263,7 @@ def finish(
                 "rev": rev,
                 "horizon": round(layers.horizon(sky), 4),
                 "still": still,
+                **({} if flat is None else {"flat": flat}),
             }
         )
     )

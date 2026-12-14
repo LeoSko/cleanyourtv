@@ -14,6 +14,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import edits
 import make_packs
+from fake_masks import masks
 
 
 class Editor:
@@ -43,11 +44,7 @@ def run(tmp_path, monkeypatch, same: bool, sun: bool = False):
     monkeypatch.setattr(edits, "shows_sun", lambda _variant: sun)
     monkeypatch.setattr(make_packs.layers, "align", lambda edited, _day: (edited, 1.0))
     sky = np.full((54, 96), 255, np.uint8)
-    monkeypatch.setattr(make_packs.layers, "sky_mask", lambda _image: sky)
-    monkeypatch.setattr(make_packs.layers, "depth_map", lambda _image, _sky: sky)
-    monkeypatch.setattr(
-        make_packs.layers, "object_matte", lambda image: np.zeros(image.size[::-1])
-    )
+    masks(monkeypatch, lambda _image: sky)
     server = Editor(day)
     make_packs.finish(tmp_path, day, "day.jpg", server)
     return np.asarray(day, np.float32), server

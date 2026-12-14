@@ -13,6 +13,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import make_packs
+from fake_masks import masks
 
 
 class Upscaler:
@@ -37,8 +38,7 @@ def test_a_pack_with_no_widening_gets_the_upscaled_band(tmp_path, monkeypatch):
     monkeypatch.setattr(make_packs, "WIDE", (768, 216))
     monkeypatch.setattr(make_packs, "gpu_yield", lambda: False)
     sky = np.full((54, 192), 255, np.uint8)
-    monkeypatch.setattr(make_packs.layers, "sky_mask", lambda _image: sky)
-    monkeypatch.setattr(make_packs.layers, "depth_map", lambda _image, _sky: sky)
+    masks(monkeypatch, lambda _image: sky)
     pack = tmp_path / "Owls"
     pack.mkdir()
     for i, name in enumerate(make_packs.VARIANTS):

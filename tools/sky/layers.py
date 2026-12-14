@@ -39,6 +39,8 @@ SNOW_NEAR = 0.04
 # A land pixel within RIM_PX (mask pixels) of the open sky whose colour is within RIM_COLOUR of the sky's
 # colour round it (a Gaussian of RIM_BLUR) is sky: the depth model's edge lies a little outside the land.
 RIM_PX = 6
+# layers.near_land: land is nearer than the depth's opening by this kernel (mask pixels), 4 % of the width.
+LOCAL_PX = 41
 RIM_COLOUR = 0.06
 RIM_BLUR = 8
 # The depth of the object's outline (layers.snap_edges): a matte pixel takes the object's depth from within
@@ -46,8 +48,12 @@ RIM_BLUR = 8
 # SPILL of the object's depth there. A matte of under MATTE_MIN or over MATTE_MAX of the picture is no object.
 SNAP_PX = 12
 SPILL = 0.12
+# The step from the object to what lies behind its spill: under it, the object stands on the ground there.
+STEP_BEHIND = 0.25
 MATTE_MIN = 0.003
 MATTE_MAX = 0.6
+# The sky mask's soft edge: a Gaussian of this sigma in mask pixels.
+SKY_BLUR = 1.5
 # Land smaller than this, in mask pixels, is a speck in the sky.
 SPECK_PX = 25
 
@@ -73,16 +79,23 @@ def sky_mask(day: Image.Image) -> np.ndarray:
     if sky is None:
         return np.zeros(mask_size(day)[::-1], np.uint8)
     mask = np.asarray(sky, np.uint8)
-    return cv2.GaussianBlur(mask, (0, 0), 1.5)
+    return cv2.GaussianBlur(mask, (0, 0), SKY_BLUR)
 
 
-def open_sky(sky: np.ndarray, day: Image.Image) -> np.ndarray:
-    """The sky mask with only the open sky: the sky the segmenter reads, connected to the picture's top edge
-    through pixels that are not land. The segmenter has no snow and reads a snow field and white fur under
-    the land as sky (FLEET-597); the depth model draws the land's edge (FLEET-600). Sky under a beak stays
-    sky: a cut of each column below its first land turned it into a block of land (FLEET-622)."""
+def near_land(sky: np.ndarray, day: Image.Image, local: bool = True) -> np.ndarray:
+    """The land in the sky mask by the depth model: a pixel it puts SNOW_NEAR nearer than the sky round it.
+    The segmenter reads a grey blurred backdrop as sky, and cut the twigs in front of it into pieces that
+    moved apart in the drift (SKY-78). local: nearer than the depth's opening by LOCAL_PX, so twigs and
+    bodies count and a smooth slope of the backdrop stays sky; land in the backdrop tinted no clouds and
+    showed as grey patches. Else nearer than the sky's median: on snow the segmenter reads a whole snow field
+    and white fur as sky (FLEET-597)."""
     rel = relative_depth(day)
-    land = (sky <= 127) | (rel > np.median(rel[sky > 127]) + SNOW_NEAR)
+    if local:
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (LOCAL_PX, LOCAL_PX))
+        base = cv2.morphologyEx(rel, cv2.MORPH_OPEN, kernel)
+    else:
+        base = np.median(rel[sky > 127])
+    land = (sky <= 127) | (rel > base + SNOW_NEAR)
     # Specks of land in the sky would hold back sky: they go. An opening of the land took thin beaks too,
     # and a beak tip read as sky stayed behind when the head moved (FLEET-622).
     count, labels, stats, _ = cv2.connectedComponentsWithStats(
@@ -91,14 +104,45 @@ def open_sky(sky: np.ndarray, day: Image.Image) -> np.ndarray:
     land = np.isin(
         labels, [i for i in range(1, count) if stats[i, cv2.CC_STAT_AREA] >= SPECK_PX]
     )
+    if local:
+        land &= ~far_islands(land & (rel < base + SNOW_NEAR), rel, sky)
     colour = (
         np.asarray(
             day.convert("RGB").resize(sky.shape[::-1], Image.LANCZOS), np.float32
         )
         / 255
     )
-    land &= ~sky_coloured_rim(land, colour, connected(~land))
-    return np.where(connected(~land), sky, 0).astype(np.uint8)
+    return land & ~sky_coloured_rim(land, colour, ~land)
+
+
+def far_islands(flat: np.ndarray, rel: np.ndarray, sky: np.ndarray) -> np.ndarray:
+    """Islands of flat land (land no nearer than the depth round it), clear of the picture's edges, that the
+    depth model puts at the sky's depth: the segmenter's land patches in a blurred backdrop, also where they
+    touch a twig. With no clouds tinted on them, they showed as grey shapes beside the bird (SKY-78)."""
+    behind = np.median(rel[sky > 127]) if (sky > 127).any() else 0.0
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(
+        flat.astype(np.uint8), connectivity=8
+    )
+    h, w = flat.shape
+    islands = np.zeros_like(flat)
+    for i in range(1, count):
+        x, y, bw, bh = stats[i, :4]
+        if x == 0 or y == 0 or x + bw == w or y + bh == h:
+            continue
+        part = labels == i
+        if np.percentile(rel[part], 75) < behind + SNOW_NEAR:
+            islands |= part
+    return islands
+
+
+def open_sky(sky: np.ndarray, day: Image.Image) -> np.ndarray:
+    """The sky mask with only the open sky: the sky the segmenter reads, connected to the picture's top edge
+    through pixels that are not land (layers.near_land); the depth model draws the land's edge (FLEET-600).
+    Sky under a beak stays sky: a cut of each column below its first land turned it into a block of land
+    (FLEET-622)."""
+    return np.where(connected(~near_land(sky, day, local=False)), sky, 0).astype(
+        np.uint8
+    )
 
 
 def connected(open_: np.ndarray) -> np.ndarray:
@@ -172,18 +216,32 @@ def far_rim(depth: np.ndarray, inside: np.ndarray):
 def snap_edges(
     depth: np.ndarray, sky: np.ndarray, matte: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
-    """The depth and sky mask with the object's outline taken from the matte, in a band of SNAP_PX on each
-    side of its edge: a rim pixel inside it that the depth model left SPILL or more farther than the object
-    near it takes the object's depth and is no sky; a pixel just outside it within SPILL of that depth falls
-    back to what lies behind. The rest of the picture keeps its depth. Both at mask_size, 8-bit."""
+    """The depth and sky mask with the object's outline taken from the matte. Each piece of the matte whose
+    depth spreads under BODY_SPREAD is one body: all of it takes its median depth and is no sky, so the drift
+    moves it as one piece. A band of only its rim left a step inside the bird, and the drift folded its crown
+    and tore its belly (SKY-78). A pixel just outside within SPILL of the body's depth falls back to what lies
+    behind, where that is STEP_BEHIND or more farther. Both at mask_size, 8-bit."""
     inside = matte > 0.5
-    if not inside.any():
+    count, pieces = cv2.connectedComponents(inside.astype(np.uint8), connectivity=8)
+    body = np.zeros(depth.shape, bool)
+    snapped = depth.copy()
+    for i in range(1, count):
+        part = pieces == i
+        # The quartiles: the depth model's far rim is a thin share of the piece.
+        lo, mid, hi = np.percentile(depth[part], (25, 50, 75))
+        if hi - lo < BODY_SPREAD * 255:
+            body |= part
+            snapped[part] = mid
+    if not body.any():
         return depth, sky
-    reach, near, rim, fallen = far_rim(depth, inside)
-    behind = cv2.erode(np.where(inside, 255, depth).astype(np.uint8), reach)
-    spill = ~inside & (near > 0) & (np.abs(depth - near) <= SPILL * 255)
-    snapped = np.where(fallen, near, np.where(spill, behind, depth)).astype(np.uint8)
-    return snapped, np.where(rim, 0, sky).astype(np.uint8)
+    reach, near, _, _ = far_rim(snapped, body)
+    behind = cv2.erode(np.where(body, 255, depth).astype(np.uint8), reach)
+    # Only where a real depth step lies behind: where the object stands on the ground, the ground beside its
+    # feet has its depth by right, and a fall back to the farthest ground in reach dented it.
+    step = near - behind.astype(np.int16) > STEP_BEHIND * 255
+    spill = ~body & (near > 0) & (np.abs(depth - near) <= SPILL * 255) & step
+    snapped = np.where(spill, behind, snapped).astype(np.uint8)
+    return snapped, np.where(body, 0, sky).astype(np.uint8)
 
 
 def flat_bodies(depth: np.ndarray, sky: np.ndarray) -> np.ndarray:

@@ -170,9 +170,16 @@ A slow camera drift moves near land more than far land. `d` is `depth.png` (0 fa
   body (`layers.flat_bodies`, FLEET-597): the depth model gives its head and rim less depth than its middle,
   and the drift bent it by 3 to 5 px at 4K.
 - The main object's outline comes from a matte (`layers.snap_edges`, BiRefNet, SKY-76), not from the depth
-  model's soft edge. Inside the matte there is no sky, and the object's depth reaches the matte's edge. Outside
-  it, the object's depth spill falls back to the depth behind it. Before, the beak and the fur rim of a bird
-  stayed far while the body moved, and the drift showed a ghost copy of the edge.
+  model's soft edge. Each piece of the matte with a depth spread under `BODY_SPREAD` is one body: all of it
+  takes its median depth and is no sky, so the drift moves it as one piece (SKY-78). Outside it, the depth
+  spill falls back to the depth behind only where a real step lies behind, so the ground at an animal's feet
+  keeps its depth.
+- The segmenter reads a grey blurred backdrop as sky and cut the twigs in front of it into pieces. A sky
+  pixel that the depth model puts `SNOW_NEAR` nearer than the depth's opening (`LOCAL_PX`) is land
+  (`layers.near_land`), and a land island with the backdrop's depth is sky (`layers.far_islands`), so the
+  backdrop takes the clouds' tint in one piece.
+- A photo from straight above (the vision model, `vision.from_above`, once per pack: `scene.json` `flat`)
+  has one depth, `FLAT_DEPTH`, for all its land: the depth model drew a slope and a ridge on its sea.
 - The projector and the phone draw the warp as a mesh. Each vertex at `src` goes to
   `0.5 + (src - 0.5 - a * m(t) * d) / (1 - 2 a d)`, with `d` read at the vertex.
 

@@ -15,6 +15,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import make_packs
+from fake_masks import masks
 
 
 def fake_run(tmp_path, monkeypatch):
@@ -40,11 +41,7 @@ def fake_run(tmp_path, monkeypatch):
         devices.append(make_packs.layers._device())
         return np.full((image.height // 4, image.width // 4), 255, np.uint8)
 
-    monkeypatch.setattr(make_packs.layers, "sky_mask", sky_mask)
-    monkeypatch.setattr(make_packs.layers, "depth_map", lambda image, sky: sky)
-    monkeypatch.setattr(
-        make_packs.layers, "object_matte", lambda image: np.zeros(image.size[::-1])
-    )
+    masks(monkeypatch, sky_mask)
     uploads = []
 
     def upload(pack, order):

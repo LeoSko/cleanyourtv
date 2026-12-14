@@ -12,15 +12,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import make_packs
-
-
-def masks(monkeypatch, sky_mask):
-    """The pack's masks with no model: sky_mask gives the sky, the depth is the sky, no object matte."""
-    monkeypatch.setattr(make_packs.layers, "sky_mask", sky_mask)
-    monkeypatch.setattr(make_packs.layers, "depth_map", lambda _image, sky: sky)
-    monkeypatch.setattr(
-        make_packs.layers, "object_matte", lambda image: np.zeros(image.size[::-1])
-    )
+from fake_masks import masks
 
 
 def test_a_still_pack_gets_graded_variants_of_the_photo(tmp_path, monkeypatch):
@@ -70,3 +62,21 @@ def test_a_pack_with_sky_records_that_it_is_not_still(tmp_path, monkeypatch):
     masks(monkeypatch, lambda _image: np.full((54, 96), 255, np.uint8))
     make_packs.finish(tmp_path, day, "", None)
     assert json.loads((tmp_path / "scene.json").read_text())["still"] is False
+
+
+def test_a_photo_from_above_moves_as_one_piece_and_is_asked_once(tmp_path, monkeypatch):
+    # SKY-78: the depth model drew a slope and a ridge on the sea of a drone photo, and it moved like rubber
+    day = Image.new("RGB", (384, 216), "gray")
+    masks(monkeypatch, lambda _image: np.zeros((54, 96), np.uint8))
+    ramp = np.tile(np.linspace(20, 230, 54, dtype=np.uint8)[:, None], (1, 96))
+    monkeypatch.setattr(make_packs.layers, "depth_map", lambda _image, _sky: ramp)
+    asked = []
+    monkeypatch.setattr(
+        make_packs, "from_above", lambda _image: asked.append(1) or True
+    )
+    make_packs.finish(tmp_path, day, "", object())
+    make_packs.finish(tmp_path, day, "", object())
+    depth = np.asarray(Image.open(tmp_path / "depth.png"))
+    assert (depth == make_packs.FLAT_DEPTH).all()
+    assert json.loads((tmp_path / "scene.json").read_text())["flat"] is True
+    assert len(asked) == 1

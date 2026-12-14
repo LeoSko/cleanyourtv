@@ -66,6 +66,16 @@ def in_daylight(image: Image.Image) -> bool:
     ).startswith("day")
 
 
+def from_above(image: Image.Image) -> bool:
+    """Whether the photo looks straight down from above, by the local vision model: an aerial or drone view
+    is one distance from the camera. On ten known packs it named only the bridge from above (SKY-78)."""
+    return ask_vision(
+        "Is this photo taken looking straight down from above (an aerial or drone view onto the ground or"
+        " the sea), so that the whole picture is about one distance from the camera? Answer yes or no.",
+        image,
+    ).startswith("yes")
+
+
 def same_scene(day: np.ndarray, variant: np.ndarray) -> bool:
     """Whether the edit shows the photo's own scene, by the local vision model. ECC on edges passes an edit
     that keeps the horizon and paints houses or a city on it (FLEET-413).

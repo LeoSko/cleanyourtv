@@ -45,12 +45,27 @@ def test_no_object_changes_nothing():
     assert (snapped == depth).all() and (cleared == sky).all()
 
 
-def test_the_inside_away_from_the_edge_keeps_its_depth():
+def test_objects_at_several_depths_under_one_matte_keep_their_depths():
     depth = np.full((120, 120), 30, np.uint8)
     matte = np.zeros((120, 120), np.float32)
     matte[10:110, 10:110] = 1
-    # Several objects under one matte (a field of flags): a far one in the middle stays far.
-    depth[10:110, 10:110] = 200
-    depth[50:70, 50:70] = 60
+    # Several objects under one matte (a field of flags): the far half stays far, the near half near.
+    depth[10:110, 10:60] = 200
+    depth[10:110, 60:110] = 60
     snapped, _ = layers.snap_edges(depth, np.zeros_like(depth), matte)
-    assert (snapped[50:70, 50:70] == 60).all()
+    assert (snapped[10:110, 10:60] == 200).all() and (
+        snapped[10:110, 60:110] == 60
+    ).all()
+
+
+def test_a_body_moves_as_one_piece():
+    depth = np.full((100, 100), 30, np.uint8)
+    matte = np.zeros((100, 100), np.float32)
+    matte[20:80, 20:80] = 1
+    # SKY-78: a rounded body, nearer in the middle; a step inside it folded the crown in the drift.
+    yy, xx = np.mgrid[20:80, 20:80]
+    depth[20:80, 20:80] = (
+        170 + 30 * np.exp(-((yy - 50) ** 2 + (xx - 50) ** 2) / 400)
+    ).astype(np.uint8)
+    snapped, _ = layers.snap_edges(depth, np.zeros_like(depth), matte)
+    assert len(np.unique(snapped[20:80, 20:80])) == 1
