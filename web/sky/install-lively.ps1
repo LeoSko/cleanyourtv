@@ -42,7 +42,7 @@ $settings = Join-Path $env:LOCALAPPDATA 'Lively Wallpaper\Settings.json'
 $rules = @{ AppFullscreenPause = 1; RemoteDesktopPause = 1; DisplayPauseSettings = 0 }
 if (Test-Path $settings) {
     $text = Get-Content -Raw $settings
-    $fixed = $text -replace '"CefDiskCache": false', '"CefDiskCache": true'
+    $fixed = $text -replace '"CefDiskCache": false', '"CefDiskCache": true' -replace '"Startup": true', '"Startup": false'
     foreach ($rule in $rules.Keys) { $fixed = $fixed -replace "`"$rule`": \d+", "`"$rule`": $($rules[$rule])" }
     if ($fixed -ne $text) {
         Get-Process Lively -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -50,6 +50,9 @@ if (Test-Path $settings) {
         $fixed | Set-Content -Encoding UTF8 $settings
     }
 }
+# The logon task below starts Lively. Windows reached its own entry minutes later (6 min on 2026-12-22), and a
+# second start opens Lively's main window (SKY-9).
+Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Lively -ErrorAction SilentlyContinue
 # set.ps1 sets the sky (again at logon, connect and unlock, below); screens.ps1 keeps it off virtual displays.
 $set = Join-Path $dir 'set.ps1'
 Copy-Item (Join-Path $PSScriptRoot 'set.ps1'), (Join-Path $PSScriptRoot 'screens.ps1') $dir -Force

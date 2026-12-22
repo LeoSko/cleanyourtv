@@ -18,19 +18,14 @@ $arrangement = if ($per) { 0 } else { 1 }
 $wanted = if ($per) { $real.Count } else { 1 }
 function Skies { ([regex]::Matches((Get-Content -Raw $layout -ErrorAction SilentlyContinue) + '', 'live-sky')).Count }
 function Arranged { (Get-Content -Raw $settings -ErrorAction SilentlyContinue) -match "`"WallpaperArrangement`": $arrangement" }
-# Lively opens its main window when Windows starts it, and when it starts here: close that window of a Lively
-# started in the last 3 minutes. One the owner opened later stays.
-function Hide-Fresh {
-    $app = Get-Process Lively -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($app -and $app.StartTime -gt (Get-Date).AddMinutes(-3)) { & $lively app --showApp false }
-}
-Hide-Fresh
 $player = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" |
     Where-Object { $_.CommandLine -match 'webview-exe-name=Lively' }
 if (-not $Force -and $player -and (Arranged) -and (Skies) -ge $wanted) { exit }
 for ($i = 0; $i -lt 30; $i++) {
     if (-not (Get-Process Lively -ErrorAction SilentlyContinue)) {
-        Start-Process $lively
+        # Without the arguments Lively opens its main window. A second start opens it too, so Windows must
+        # not start Lively as well (install-lively.ps1, SKY-9).
+        Start-Process $lively -ArgumentList 'app', '--showApp', 'false'
         Start-Sleep -Seconds 8
     }
     # A layout change closes the players too: two closes at once make the toast more likely.
@@ -44,6 +39,6 @@ for ($i = 0; $i -lt 30; $i++) {
         & $lively setwp --file $PSScriptRoot
     }
     Start-Sleep -Seconds 5
-    if ((Skies) -ge $wanted) { Hide-Fresh; break }
+    if ((Skies) -ge $wanted) { break }
     Start-Sleep -Seconds 15
 }
